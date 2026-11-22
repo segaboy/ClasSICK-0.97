@@ -249,7 +249,7 @@ static void immediate_alu(void)
     word(x.code,0x0c58);REQUIRE(step(&x)==CS_M68K_OK && x.frame.a[0]==0x1802 && x.data[0]==0xcc);
     setup(&x);word(x.code,0x06b9);longword(x.code+2,1);x.regions[0].size=6;
     unchanged_failure(&x,CS_M68K_ADDRESS);
-    static const uint16_t refused[]={0x00c0,0x0648,0x0c7a,0x0c7b,0x063c,0x007c,0x027c,0x0a7c,0x0800,0x0100};
+    static const uint16_t refused[]={0x00c0,0x0648,0x0c7a,0x0c7b,0x063c};
     for(unsigned i=0;i<sizeof refused/sizeof refused[0];++i){
         setup(&x);word(x.code,refused[i]);unchanged_failure(&x,CS_M68K_OPCODE);
     }
@@ -307,13 +307,106 @@ static void quick_and_unary(void)
     setup(&x);word(x.code,0x4258);
     REQUIRE(cs_m68k_bus_step_guarded(&x.map,&x.gateway,&x.frame,&x.report,&limits,&guard)==CS_M68K_POLICY);
     REQUIRE(x.frame.pc==0x401000 && x.frame.a[0]==0x1800 && x.data[0]==0xcc && x.frame.sr==0x271f);
-    static const uint16_t illegal[]={0x5208,0x4208,0x4a48,0x427a,0x4a7b,0x4abc,0x42c0,0x4ac0,0x50c0};
+    static const uint16_t illegal[]={0x5208,0x4208,0x4a48,0x427a,0x4a7b,0x4abc,0x42c0,0x4ac0,0x50fc};
     for(unsigned i=0;i<sizeof illegal/sizeof illegal[0];++i){
         setup(&x);word(x.code,illegal[i]);unchanged_failure(&x,CS_M68K_OPCODE);
     }
 }
+static void register_alu_and_bits(void)
+{
+    fixture x;
+    const struct {uint16_t instruction;uint32_t data;uint16_t flags;} cases[]={
+        {0xd200,0x12340080,0x000a}, /* ADD.B D0,D1: signed overflow */
+        {0x9240,0x1234007e,0},      /* SUB.W D0,D1 */
+        {0xb280,0x1234007f,0x10},   /* CMP.L D0,D1 preserves X and D1 */
+        {0x8240,0x1234007f,0x10},   /* OR */
+        {0xc240,0x12340001,0x10},   /* AND */
+        {0xb141,0x1234007e,0x10},   /* EOR.W D0,D1 */
+    };
+    for(unsigned i=0;i<sizeof cases/sizeof cases[0];++i){
+        setup(&x);word(x.code,cases[i].instruction);
+        x.frame.d[0]=1;x.frame.d[1]=0x1234007fu;
+        REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==cases[i].data && (x.frame.sr&31u)==cases[i].flags);
+    }
+    setup(&x);word(x.code,0xd2fc);word(x.code+2,0xfffc); /* ADDA.W #-4,A1 */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.a[1]==0x17fc && x.frame.sr==0x271f);
+    word(x.code+4,0x93c0);x.frame.d[0]=0x7fc; /* SUBA.L D0,A1 */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.a[1]==0x1000 && x.frame.sr==0x271f);
+    word(x.code+6,0xb2fc);word(x.code+8,0x1000); /* CMPA.W #$1000,A1 */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.a[1]==0x1000 && x.frame.sr==0x2714);
+    setup(&x);word(x.code,0xd158);x.frame.d[0]=0x3334; /* ADD.W D0,(A0)+, $CCCC+$3334 */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.a[0]==0x1802 && !x.data[0] && !x.data[1] && x.frame.sr==0x2715);
+    setup(&x);word(x.code,0xd158);x.regions[1].flags=1;unchanged_failure(&x,CS_M68K_ADDRESS);
+    for(unsigned action=0;action<4;++action){
+        setup(&x);word(x.code,(uint16_t)(0x0801u+(action<<6)));word(x.code+2,63);
+        x.frame.d[1]=0x80000004u;
+        REQUIRE(step(&x)==CS_M68K_OK && x.frame.sr==0x271b &&
+            x.frame.d[1]==(action==1 || action==2?4u:0x80000004u));
+    }
+    setup(&x);word(x.code,0x01df);x.frame.d[0]=8;x.stack[32]=0; /* BSET D0,(SP)+ */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.a[7]==0x300022 && x.stack[32]==1 && x.frame.sr==0x271f);
+    setup(&x);word(x.code,0x013c);word(x.code+2,4);x.frame.d[0]=2; /* BTST D0,#4 */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.sr==0x271b);
+    setup(&x);word(x.code,0x0810);word(x.code+2,2);x.regions[1].flags=1;
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.sr==0x271b && x.data[0]==0xcc);
+    setup(&x);word(x.code,0x0858);word(x.code+2,2);x.regions[1].flags=1;unchanged_failure(&x,CS_M68K_ADDRESS);
+    setup(&x);word(x.code,0x40d8); /* MOVE SR,(A0)+ */
+    REQUIRE(step(&x)==CS_M68K_OK && x.data[0]==0x27 && x.data[1]==0x1f && x.frame.a[0]==0x1802);
+    word(x.code+2,0x44fc);word(x.code+4,0xff01); /* MOVE #$ff01,CCR */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.sr==0x2701);
+    word(x.code+6,0x46e0); /* MOVE -(A0),SR */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.sr==0x271f && x.frame.a[0]==0x1800);
+    setup(&x);word(x.code,0x46fc);word(x.code+2,0);unchanged_failure(&x,CS_M68K_MODE);
+    setup(&x);word(x.code,0x4881);x.frame.d[1]=0x12340080; /* EXT.W, EXT.L, SWAP */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==0x1234ff80u && x.frame.sr==0x2718);
+    word(x.code+2,0x48c1);REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==0xffffff80u && x.frame.sr==0x2718);
+    word(x.code+4,0x4841);REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==0xff80ffffu && x.frame.sr==0x2718);
+    const uint16_t excluded[]={0x0108,0x083c,0x087a,0xc0c0,0x80c0,0xd100,0x9108,0xb108,0xc140,0x8100,0xc008};
+    for(unsigned i=0;i<sizeof excluded/sizeof excluded[0];++i){
+        setup(&x);word(x.code,excluded[i]);unchanged_failure(&x,CS_M68K_OPCODE);
+    }
+}
+static void shift_unary_status(void)
+{
+    fixture x;
+    const struct {uint16_t word;unsigned initial,count,expected,flags;} cases[]={
+        {0xe500,0x40,0,0x00,0x17}, /* ASL.B #2, both sign crossings */
+        {0xe200,0x81,0,0xc0,0x19}, /* ASR.B #1 */
+        {0xe308,0x80,0,0,0x15},    /* LSL.B #1 */
+        {0xe228,0xff,64,0xff,0x18},/* LSR.B D1,D0, count modulo 64 */
+        {0xe210,0x01,0,0x80,0x19}, /* ROXR.B #1 */
+        {0xe330,0x00,0,0x00,0x15}, /* ROXL.B D1,D0, X->C on zero */
+        {0xe318,0x80,0,0x01,0x11}, /* ROL.B #1 */
+        {0xe238,0xab,8,0xab,0x19}, /* ROR.B D1,D0, full turn */
+    };
+    for(unsigned i=0;i<sizeof cases/sizeof cases[0];++i){
+        setup(&x);word(x.code,cases[i].word);
+        x.frame.d[0]=0xabc00000u|cases[i].initial;x.frame.d[1]=cases[i].count;
+        REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[0]==(0xabc00000u|cases[i].expected) &&
+            (x.frame.sr&31u)==cases[i].flags);
+    }
+    setup(&x);word(x.code,0xe3d8);word(x.data,0x8001); /* LSL.W (A0)+, by one */
+    REQUIRE(step(&x)==CS_M68K_OK && !x.data[0] && x.data[1]==2 && x.frame.a[0]==0x1802 && x.frame.sr==0x2711);
+    setup(&x);word(x.code,0xe3d8);x.regions[1].flags=1;unchanged_failure(&x,CS_M68K_ADDRESS);
+    setup(&x);word(x.code,0xe8d0);unchanged_failure(&x,CS_M68K_OPCODE); /* later bit-field slot */
+    setup(&x);word(x.code,0x56d8); /* SNE (A0)+ with Z initially set */
+    REQUIRE(step(&x)==CS_M68K_OK && !x.data[0] && x.frame.a[0]==0x1801 && x.frame.sr==0x271f);
+    word(x.code+2,0x50c0);word(x.code+4,0x51c0);REQUIRE(step(&x)==CS_M68K_OK && (x.frame.d[0]&255u)==255);
+    REQUIRE(step(&x)==CS_M68K_OK && !(x.frame.d[0]&255u) && x.frame.sr==0x271f);
+    setup(&x);word(x.code,0x4400);x.frame.d[0]=0x80; /* NEG.B, minimum negative overflows */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[0]==0x80 && x.frame.sr==0x271b);
+    word(x.code+2,0x4600);REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[0]==0x7f && x.frame.sr==0x2710);
+    setup(&x);word(x.code,0x027c);word(x.code+2,0xfff0);
+    word(x.code+4,0x007c);word(x.code+6,4);word(x.code+8,0x0a7c);word(x.code+10,8);
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.sr==0x2710);
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.sr==0x2714);
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.sr==0x271c);
+    setup(&x);word(x.code,0x027c);word(x.code+2,0xdfff);unchanged_failure(&x,CS_M68K_MODE);
+}
 static void operands(void)
 {
+    register_alu_and_bits();
+    shift_unary_status();
     quick_and_unary();
     immediate_alu();
     absolute_short();

@@ -320,8 +320,50 @@ static void newptr_routing(void)
         REQUIRE(f.frame.a[0]==0x1234 && newptr_calls==1);
     }
 }
+static unsigned mount_calls;
+static cs_m68k_result observe_mount(const cs_trap_frame *before,cs_trap_frame *next,
+    cs_m68k_bus_report *report,uint32_t scratch,const cs_m68k_guard *guard)
+{
+    REQUIRE(before!=next && guard!=NULL && scratch==before->a[7]-6);
+    REQUIRE(report->cpu.service.target==CS_S1_STARTUP_MOUNT_VOL_TOKEN);
+    ++mount_calls;
+    return CS_M68K_POLICY;
+}
+static cs_m68k_result volume(fixture *f,cs_s1_patch_state *state)
+{
+    return cs_s1_banked_volume_step(&f->backend,&f->gateway,&f->frame,&f->report,
+                                    &f->limits,&f->guard,state,observe_newptr,observe_mount);
+}
+static void mount_routing(void)
+{
+    fixture f;saved before;
+    cs_s1_patch_state state={0};
+    init(&f,0xa00f);
+    f.gateway.entries[15]=CS_S1_STARTUP_MOUNT_VOL_TOKEN;
+    snapshot(&f,&before);
+    REQUIRE(startup(&f,&state)==CS_M68K_POLICY && mount_calls==0);
+    unchanged(&f,&before);
+    f.policy.deny=4;
+    REQUIRE(volume(&f,&state)==CS_M68K_POLICY && mount_calls==0);
+    unchanged(&f,&before);
+    f.policy.deny=0;
+    REQUIRE(volume(&f,&state)==CS_M68K_POLICY && mount_calls==1);
+    unchanged(&f,&before);
+    f.gateway.entries[15]=CS_S1_STARTUP_NEW_PTR_TOKEN;
+    REQUIRE(volume(&f,&state)==CS_M68K_POLICY && mount_calls==1);
+    f.gateway.entries[15]=0x1040;
+    f.ram[0x40]=0x4e;f.ram[0x41]=0x75;
+    REQUIRE(volume(&f,&state)==CS_M68K_OK && state.depth==1 && f.frame.pc==0x1040);
+    uint32_t original=f.frame.a[0];
+    f.frame.a[0]=0x5678;
+    REQUIRE(volume(&f,&state)==CS_M68K_OK && state.depth==0 && f.frame.pc==0x1002);
+    REQUIRE(f.frame.a[0]==original && mount_calls==1);
+    init(&f,0xa40f);
+    f.gateway.entries[15]=CS_S1_STARTUP_MOUNT_VOL_TOKEN;
+    REQUIRE(volume(&f,&state)==CS_M68K_POLICY && mount_calls==1);
+}
 int main(void)
 {
-    successes();pure_validation();failures();envelopes();patch_dispatch();newptr_routing();
+    successes();pure_validation();failures();envelopes();patch_dispatch();newptr_routing();mount_routing();
     printf("banked SetTrapAddress: %u checks\n",checks);return 0;
 }

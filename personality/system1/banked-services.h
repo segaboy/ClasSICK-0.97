@@ -49,4 +49,14 @@ cs_m68k_result cs_s1_banked_startup_step(const cs_m68k_transfer_backend *backend
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
     cs_s1_startup_newptr_fn newptr);
+
+/* The disk-startup profile also admits synchronous PBMountVol to its bound
+ * directory token. Both callbacks run after RAM patch precedence and
+ * preflight of the exception scratch area. */
+#define CS_S1_STARTUP_MOUNT_VOL_TOKEN UINT32_C(0x400006)
+typedef cs_s1_startup_newptr_fn cs_s1_startup_service_fn;
+cs_m68k_result cs_s1_banked_volume_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount);
 #endif

@@ -90,3 +90,32 @@
     move.w 0x220,0x912a
     move.b #0xbc,0x913c
 1:  bra.s 1b
+
+    .section .mount_call,"ax"
+    moveq #15,%d0
+    .word 0xa146
+    movea.l %a0,%a2
+    lea -24(%sp),%sp
+    movea.l %sp,%a0
+    move.w #2,22(%a0)
+    move.l #0x87654321,%d0
+    move.w #0x271f,%sr
+    jsr (%a2)                    /* A stack PB above the active return slot. */
+    move.w %sr,0x9100
+    move.l %d0,0x9102
+    move.w 16(%a0),0x9106
+    move.w 22(%a0),0x9108
+    move.l %a0,0x910a
+    lea 24(%sp),%sp
+    movea.l #0x29300,%a0         /* Same physical RAM as $9300. */
+    move.w #1,22(%a0)
+    move.l #0x12345678,%d0
+    .word 0xa00f                  /* This generated disk has no MFS signature. */
+    move.w %sr,0x910e
+    move.l %d0,0x9110
+    move.w 0x9310,0x9114
+    move.w 0x9316,0x9116
+    move.l %a0,0x9118
+    move.l %sp,0x911c
+    move.b #0xbc,0x913c
+1:  bra.s 1b

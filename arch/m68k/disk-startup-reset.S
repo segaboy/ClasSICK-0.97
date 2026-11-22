@@ -4,6 +4,11 @@
     .set cs_mac_current_zone,0x0118
     .set cs_mac_application_limit,0x0130
     .set cs_mac_memory_error,0x0220
+    .global cs_mac_default_vcb,cs_mac_vcb_flags,cs_mac_vcb_head,cs_mac_vcb_tail
+    .set cs_mac_default_vcb,0x0352
+    .set cs_mac_vcb_flags,0x0356
+    .set cs_mac_vcb_head,0x0358
+    .set cs_mac_vcb_tail,0x035c
     .section .vectors,"a"
     .global cs_mac_startup_vectors
 cs_mac_startup_vectors:
@@ -200,4 +205,57 @@ cs_mac_new_ptr_success:
 cs_mac_new_ptr_failure:
     move.w cs_mac_memory_error,%d0
     rts
+
+    .global cs_mac_mount_vol
+cs_mac_mount_vol:
+    move.w %sr,-(%sp)
+    ori.w #0x0700,%sr           /* IWM reads require masked interrupts. */
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    move.l %sp,%d0
+    cmpi.l #0x400000,%d0
+    bcc.w cs_mac_startup_stop
+    andi.l #0x1ffff,%d0
+    move.l %d0,%d1
+    addi.l #22,%d1              /* Caller top for a direct JSR. */
+    cmpi.l #.Lrestore_a0,18(%sp)
+    bne.s .Lmount_stack
+    addi.l #26,%d1              /* Additional saved registers and exception frame. */
+.Lmount_stack:
+    cmpi.l #0x20000,%d1
+    bhi.w cs_mac_startup_stop
+    cmpi.l #0x828,%d0
+    bcs.w cs_mac_startup_stop
+    cmpi.l #__mount_stack_top,%d0
+    bcc.s .Lmount_call
+    cmpi.l #0xb00,%d1
+    bhi.w cs_mac_startup_stop
+.Lmount_call:
+    movea.l %sp,%a1
+    lea __mount_stack_top,%sp
+    move.l %a1,-(%sp)           /* Original stack and active guest return span. */
+    move.l %d1,-(%sp)
+    move.l %d0,-(%sp)
+    move.l %a0,-(%sp)
+    jsr cs_mac_mount_request
+    lea 12(%sp),%sp
+    movea.l (%sp)+,%a1
+    movea.l %a1,%sp
+    cmpi.l #0x10000,%d0
+    beq.w cs_mac_startup_stop
+    tst.w %d0
+    bne.s cs_mac_mount_vol_failure
+    .global cs_mac_mount_vol_success
+cs_mac_mount_vol_success:
+    clr.w 2(%sp)                /* Write noErr into saved D0 low. */
+    bra.s .Lmount_return
+    .global cs_mac_mount_vol_failure
+cs_mac_mount_vol_failure:
+    move.w %d0,2(%sp)
+.Lmount_return:
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
+    move.w (%sp)+,%sr
+    tst.w %d0
+    rts
+    .section .mount_stack,"aw",@nobits
+    .space 1024
     .section .note.GNU-stack,"",@progbits

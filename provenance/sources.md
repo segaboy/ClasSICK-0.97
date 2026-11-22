@@ -5305,3 +5305,9 @@ supplies the hardware facts independently.
 The 1985 Macintosh Software Supplement identifies the last-error word at
 $0220. The [source review](records/SRC-0629-original-memory-error.md) records
 what is known about its relationship to a direct assembly call to NewPtr.
+
+## SRC-0630 - Original Macintosh volume mounting
+
+The [source review](records/SRC-0630-original-volume-mount.md) identifies
+the published parameter block, default-volume and queue contracts used by
+the paired startup mount.

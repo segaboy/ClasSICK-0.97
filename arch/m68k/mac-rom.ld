@@ -4,7 +4,8 @@ OUTPUT_FORMAT("elf32-m68k")
 OUTPUT_ARCH(m68k)
 ENTRY(cs_mac_reset)
 MEMORY { ROM (rx) : ORIGIN = 0x400000, LENGTH = 64K
-         RAM (rw) : ORIGIN = 0xB00, LENGTH = 0x1500 }
+         RAM (rw) : ORIGIN = 0xB00, LENGTH = 0x1500
+         MOUNT (rw) : ORIGIN = 0x2000, LENGTH = 0xc00 }
 SECTIONS {
     .vectors : { KEEP(*(.vectors)) } > ROM
     .seal : { KEEP(*(.seal)) } > ROM
@@ -17,6 +18,10 @@ SECTIONS {
     .bss (NOLOAD) : {
         __bss_start = .; *(.bss*) *(COMMON) . = ALIGN(4); __bss_end = .;
     } > RAM
+    .mount_storage (NOLOAD) : {
+        __mount_work_begin = .; *(.mount_work) __mount_work_end = .;
+        *(.mount_stack) __mount_stack_top = .;
+    } > MOUNT
     __rom_end = __rom_code_end + SIZEOF(.data);
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
 }

@@ -48,6 +48,11 @@ def main():
         direct = out / "direct-new-ptr.bin"
         subprocess.run([tool["objcopy"], "-j", ".new_ptr", "-O", "binary", obj, direct], check=True)
         cases["direct-new-ptr"] = direct.read_bytes()
+    if "mount_vol_pc" in manifest["mac"]:
+        mount = out / "mount-call.bin"
+        subprocess.run([tool["objcopy"], "-j", ".mount_call", "-O", "binary", obj, mount], check=True)
+        cases["mount-call"] = mount.read_bytes()
+        cases["mount-reserved-pb"] = before_trap + bytes.fromhex("207c00020b10a00f") + after_trap
     observations = []
     for name, code in cases.items():
         if not 0 < len(code) <= 512:
@@ -60,7 +65,7 @@ def main():
         before = sha(disk)
         machine = [args.emulator, "--machine", "mac128k", "--rom", rom, "--floppy", disk,
                    "--cycles", "16000000", "--timeout-ms", "25000", "--inspect", "0x9100:68"]
-        if name in ("registers", "direct-new-ptr"):
+        if name in ("registers", "direct-new-ptr", "mount-call"):
             machine += ["--until", "0x913c:1:0xbc"]
         else:
             machine += ["--until-pc", str(manifest["mac"]["startup_stop_pc"])]
@@ -81,6 +86,10 @@ def main():
             struct.pack_into(">HIIHIIIIIHIIH", expected, 0, 0x2714, 0, 0x10080, 0,
                              0x55a3ffff, 17, 0x11223344, 18, 0x7800,
                              0x2708, 0x1234ff94, 0, 0xff94)
+            expected[60] = 0xbc
+        elif name == "mount-call":
+            struct.pack_into(">HIHHIHIHHII", expected, 0, 0x2718, 0x8765ffc8, 0xffc8,
+                             2, 0x77e8, 0x2718, 0x1234ffc7, 0xffc7, 1, 0x29300, 0x7800)
             expected[60] = 0xbc
         else:
             expected[61] = 0x55

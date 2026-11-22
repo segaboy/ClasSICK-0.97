@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Dean Howell. */
 #include "../../core/storage/mac-boot-image.h"
 #include "../../platform/pc286/boothush-floppy-read.h"
-#include "../../platform/pc286/mac128k-ram.h"
+#include "../../platform/pc286/mac128k-transfer.h"
 #include "../../personality/system1/startup-globals.h"
 
 enum { LOAD_REFUSED = 1, SETUP_FAILED, STEP_REFUSED, OUTSIDE, BOUNDARY_POPPED, BUDGET, BOUNDARY };
@@ -14,7 +14,7 @@ static cs_mac_boot_workspace workspace;
 static cs_pc286_floppy provider;
 static cs_block_device device;
 static cs_pc286_m68k_memory memory;
-static cs_m68k_bus_backend backend;
+static cs_m68k_transfer_backend backend;
 static cs_trap_frame frame;
 static cs_m68k_bus_report detail;
 static uint8_t low_globals[0x728];
@@ -59,7 +59,7 @@ static int setup(void)
     }
     if (cs_pc286_guest_bind(&memory.guest, &region, 1, banks, 4, 0x30000UL,
             0x20000UL, &memory.generation) != CS_PG_OK ||
-        cs_pc286_mac128k_backend(&backend, &memory) != CS_PG_OK ||
+        cs_pc286_mac128k_transfer_backend(&backend, &memory) != CS_PG_OK ||
         !cs_mac128k_seed_startup_globals(low_globals, sizeof low_globals) ||
         !write_span(0x100, low_globals, sizeof low_globals) ||
         !write_span(0x8000, image.blocks, sizeof image.blocks))
@@ -88,7 +88,7 @@ static unsigned execute(void)
         return SETUP_FAILED;
     cs_handoff_summary[2] = frame.pc;
     for (steps = 0; steps < 256; ++steps) {
-        cs_m68k_result r = cs_m68k_bus_step_backend(&backend, &frame, &detail, &stack, &guard);
+        cs_m68k_result r = cs_m68k_bus_step_transfer(&backend, &frame, &detail, &stack, &guard);
         if (r != CS_M68K_OK) {
             cs_handoff_summary[4] = (uint32_t)r;
             return STEP_REFUSED;

@@ -5,16 +5,21 @@
 #include "../../core/services/traps.h"
 #include "../../personality/system1/startup-globals.h"
 #include "../../personality/system1/startup-heap.h"
+#include "../../personality/system1/startup-mount.h"
 
 static union {
     struct {
-        cs_mac_startup_floppy floppy;
         cs_mac_boot_workspace sectors;
         cs_mac_boot_header header;
     } load;
     cs_trap_gateway traps;
 } phase;
 static cs_startup_heap heap;
+static cs_mac_startup_floppy floppy;
+static cs_block_device disk;
+static cs_mfsv_volume volume;
+static uint32_t online_vcb;
+static cs_mfsv_workspace mount_work __attribute__((section(".mount_work"), aligned(2)));
 
 extern void cs_mac_get_trap_address(void);
 extern void cs_mac_set_trap_address(void);
@@ -23,9 +28,12 @@ extern void cs_mac_new_ptr(void);
 extern void cs_mac_new_ptr_clear(void);
 extern void cs_mac_new_ptr_sys(void);
 extern void cs_mac_new_ptr_sys_clear(void);
+extern void cs_mac_mount_vol(void);
 /* The assembly entry defines these as absolute guest RAM symbols. */
 extern volatile uint32_t cs_mac_current_zone, cs_mac_application_limit;
 extern volatile int16_t cs_mac_memory_error;
+extern volatile uint32_t cs_mac_default_vcb, cs_mac_vcb_head, cs_mac_vcb_tail;
+extern volatile uint16_t cs_mac_vcb_flags;
 
 uint32_t cs_mac_trap_target(uint32_t word)
 {
@@ -46,7 +54,57 @@ uint32_t cs_mac_trap_target(uint32_t word)
     if(target==phase.traps.config.get_token)
         return word==0xa146u || word==0xa046u?target:0;
     if(target==phase.traps.config.set_token)return word==0xa047u?target:0;
+    if(target==(uint32_t)(uintptr_t)cs_mac_mount_vol)return word==0xa00fu?target:0;
     return target>=phase.traps.config.ram_begin && target<phase.traps.config.ram_end?target:0;
+}
+
+static int overlaps(uint32_t begin, uint32_t end, uint32_t other_begin, uint32_t other_end)
+{
+    return begin < other_end && other_begin < end;
+}
+
+/* The assembly wrapper supplies the canonical, exclusive guest return span
+ * and moves to its own stack before reading guest parameters or disk media. */
+int32_t cs_mac_mount_request(uint32_t parameter, uint32_t stack_low, uint32_t stack_high)
+{
+    const uint32_t fault = UINT32_C(0x10000);
+    uint32_t pb = parameter & UINT32_C(0x1ffff);
+    if (parameter >= UINT32_C(0x400000) || (pb & 1u) || pb < 0x828 ||
+        pb > UINT32_C(0x20000) - 24 || overlaps(pb, pb + 24, 0xb00, 0x2c00) ||
+        overlaps(pb, pb + 24, stack_low, stack_high) ||
+        (online_vcb && overlaps(pb, pb + 24, online_vcb, online_vcb + CS_STARTUP_MOUNT_BYTES)))
+        return fault;
+    volatile int16_t *result = (volatile int16_t *)(uintptr_t)(pb + 16);
+    volatile int16_t *vref = (volatile int16_t *)(uintptr_t)(pb + 22);
+    int16_t status = cs_startup_mount_read(&disk, &mount_work, &volume, *vref, online_vcb);
+    if (!status) {
+        cs_startup_heap candidate = heap;
+        cs_mm_reply allocation;
+        if (!cs_startup_new_ptr(&candidate, CS_STARTUP_SYS_ZONE, CS_STARTUP_HEAP_END,
+                0xa51e, CS_STARTUP_MOUNT_BYTES, &allocation))
+            return fault;
+        status = allocation.code;
+        if (!status) {
+            uint32_t address = allocation.value;
+            uint32_t end = address + CS_STARTUP_MOUNT_BYTES;
+            if (cs_mac_default_vcb || cs_mac_vcb_head || cs_mac_vcb_tail ||
+                overlaps(address, end, pb, pb + 24) || overlaps(address, end, stack_low, stack_high))
+                return fault;
+            uint8_t *record = (uint8_t *)(uintptr_t)address;
+            cs_startup_mount_vcb(record, address, &volume);
+            uint8_t *payload = record + CS_STARTUP_VCB_BYTES;
+            for (unsigned i = 0; i < sizeof volume.map; ++i) *payload++ = volume.map[i];
+            for (unsigned i = 0; i < CS_BLOCK_BYTES; ++i) *payload++ = mount_work.data[i];
+            heap = candidate;
+            online_vcb = address;
+            cs_mac_vcb_head = address;
+            cs_mac_vcb_tail = address;
+            cs_mac_default_vcb = address;
+            *vref = CS_STARTUP_VOLUME_REF;
+        }
+    }
+    *result = status;
+    return status;
 }
 
 uint32_t cs_mac_trap_get_value(uint32_t number)
@@ -79,11 +137,10 @@ uint32_t cs_mac_allocate_startup_ptr(uint32_t size, uint32_t word)
 
 int cs_mac_load_startup_disk(void)
 {
-    cs_block_device disk;
     volatile uint8_t *const boot = (volatile uint8_t *)(uintptr_t)0x8000;
     volatile uint8_t *const globals = (volatile uint8_t *)(uintptr_t)CS_MAC128K_GLOBALS_BASE;
 
-    if (!cs_mac_startup_floppy_bind(&phase.load.floppy, &disk) ||
+    if (!cs_mac_startup_floppy_bind(&floppy, &disk) ||
         cs_mac_boot_header_read(&disk, &phase.load.sectors, &phase.load.header) != CS_MAC_BOOT_OK ||
         !cs_mac128k_seed_startup_globals(globals, CS_MAC128K_GLOBALS_BYTES))
         return 0;
@@ -95,6 +152,11 @@ int cs_mac_load_startup_disk(void)
         (uint32_t)(uintptr_t)cs_mac_startup_stop};
     cs_startup_heap_globals(globals);
     cs_startup_heap_init(&heap);
+    cs_mac_default_vcb = 0;
+    cs_mac_vcb_flags = 0;
+    cs_mac_vcb_head = 0;
+    cs_mac_vcb_tail = 0;
     return cs_trap_init(&phase.traps,&config)==CS_TRAP_OK &&
-        cs_trap_set(&phase.traps,0x1e,(uint32_t)(uintptr_t)cs_mac_new_ptr)==CS_TRAP_OK;
+        cs_trap_set(&phase.traps,0x1e,(uint32_t)(uintptr_t)cs_mac_new_ptr)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x0f,(uint32_t)(uintptr_t)cs_mac_mount_vol)==CS_TRAP_OK;
 }

@@ -129,6 +129,7 @@ static void invalid(void)
     fixture x;
     static const uint16_t bad_ea[]={0,7,8,15,24,31,32,39,60,61,62,63};
     for(unsigned i=0;i<sizeof bad_ea/sizeof bad_ea[0];++i)for(unsigned pea=0;pea<2;++pea){
+        if(pea && bad_ea[i]<8)continue; /* This encoding selects SWAP Dn (SPEC-0148). */
         setup(&x);w16(x.code,(uint16_t)((pea?0x4840u:0x41c0u)+bad_ea[i]));failed(&x,&permission,CS_M68K_OPCODE,1);
     }
     for(unsigned bits=1;bits<8;++bits){

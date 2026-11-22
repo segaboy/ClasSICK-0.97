@@ -13,13 +13,17 @@ from m68k_windows_toolchain import sha
 prior = import_module("Test-InstalledDiskStartup")
 builder, observer = prior.builder, prior.observer
 EMULATOR = "543767ae09f39d330803c05bd34311b3b3f485e53f00ec814c54c82d9c8a329f"
+SEQUENCE_EMULATOR = "20c4e0e49372554e43c1409704ff51b54aca7f285cb93685dc5bb6c808905569"
 MAC_ENTRIES = ("line_a_pc", "get_trap_address_pc", "set_trap_address_pc", "service_return_pc", "startup_stop_pc")
 
 
 def mac_entries(manifest):
+    entries = MAC_ENTRIES
     if "new_ptr_pc" in manifest["mac"]:
-        return MAC_ENTRIES + ("new_ptr_dispatch_pc", "new_ptr_success_pc", "new_ptr_failure_pc")
-    return MAC_ENTRIES
+        entries += ("new_ptr_dispatch_pc", "new_ptr_success_pc", "new_ptr_failure_pc")
+    if "mount_vol_pc" in manifest["mac"]:
+        entries += ("mount_vol_pc", "mount_vol_success_pc", "mount_vol_failure_pc")
+    return entries
 
 
 def check_inputs(exe, qualified, expected_report, source):
@@ -45,7 +49,7 @@ def check_inputs(exe, qualified, expected_report, source):
     if (len(set(pcs)) != len(pcs) or any(type(n) != int or n & 1 or not 0x400000 <= n < 0x410000 for n in pcs)
             or manifest["mac"]["line_a_pc"] != manifest["mac"]["exception_vectors"][8]):
         raise ValueError("expected distinct, linked Mac service boundaries")
-    if builder.ROOT in source.parents or sha(source) != observer.SELECTED:
+    if source is not None and (builder.ROOT in source.parents or sha(source) != observer.SELECTED):
         raise ValueError("selected external media identity differs")
     return manifest
 
@@ -58,16 +62,22 @@ def mac_boundary(exe, manifest, rom, floppy):
     linked = {name: run("--until-pc", str(manifest["mac"][name])) for name in mac_entries(manifest)}
     result = dict(entry=run("--until-pc", "0x8002"), first=run("--until-mac-ram-steps", "0x8002:2:1"),
                   loaded_steps=run("--until-mac-ram-steps", f"0x8000:1024:{steps}"), linked_entries=linked)
-    success = linked.get("new_ptr_success_pc")
-    if success and success["condition_met"]:
-        # The fixture first calls GetTrapAddress. Its RTE cannot count as
-        # evidence that the later allocation returned to the guest.
-        def after(name, event):
-            return run("--until-pc", str(manifest["mac"][name]), "--until-pc-after", str(event["cycles"] + 1))
-        returned = after("service_return_pc", success)
-        result["return_after_allocation"] = returned
+    def after(name, event):
+        return run("--until-pc", str(manifest["mac"][name]), "--until-pc-after", str(event["cycles"] + 1))
+
+    # Only a return reached after the result can establish that this
+    # particular call resumed the guest. Earlier services share the RTE.
+    for station, return_key, next_key in (
+            ("new_ptr_success_pc", "return_after_allocation", "next_line_a"),
+            ("mount_vol_success_pc", "return_after_mount", "line_a_after_mount"),
+            ("mount_vol_failure_pc", "return_after_mount_error", "line_a_after_mount_error")):
+        event = linked.get(station)
+        if not event or not event["condition_met"]:
+            continue
+        returned = after("service_return_pc", event)
+        result[return_key] = returned
         if returned["condition_met"]:
-            result["next_line_a"] = after("line_a_pc", returned)
+            result[next_key] = after("line_a_pc", returned)
     return result
 
 
@@ -93,8 +103,9 @@ def native_boundary(exe, manifest, installed, carrier, target):
     dispatch = dict(stop=stop, visits=count, pc=location, cycles=cycles, first_cycle=first, last_cycle=last)
     result = dict(entry=prior.pc_stop(exe, installed, carrier, ["--until-pc", str(pc["start_pc"])]),
                   dispatcher=dispatch, failure=prior.pc_stop(exe, installed, carrier, ["--until-post", "0xd2"]))
-    if "new_ptr_pc" in pc:
-        result["new_ptr"] = prior.pc_stop(exe, installed, carrier, ["--until-pc", str(pc["new_ptr_pc"])])
+    for service in ("new_ptr", "mount_vol"):
+        if service + "_pc" in pc:
+            result[service] = prior.pc_stop(exe, installed, carrier, ["--until-pc", str(pc[service + "_pc"])])
     return result
 
 
@@ -103,9 +114,39 @@ def observe(exe, manifest, rom, installed, mac_disk, carrier, target):
                 pc=native_boundary(exe, manifest, installed, carrier, target))
 
 
+def mount_sequence(exe, rom, disk, mac, separate):
+    # Use only addresses of public entry points in our own linked ROM.
+    pcs = [mac[key] for key in ("mount_vol_pc", "mount_vol_success_pc", "service_return_pc", "line_a_pc")]
+    row = observer.guest(exe, "mac128k", ["--rom", rom, "--floppy", disk, "--until-pc-sequence",
+                                         ":".join(map(str, pcs))])
+    seq = row.get("pc_sequence", {})
+    count, cycles = seq.get("count"), seq.get("cycles")
+    if (seq.get("addresses") != pcs or type(count) != int or not 0 <= count <= len(pcs) or
+            not isinstance(cycles, list) or len(cycles) != count or
+            any(type(c) != int or not 0 <= c <= 16000000 for c in cycles) or
+            any(a >= b for a, b in zip(cycles, cycles[1:])) or
+            row.get("status") not in ("condition_met", "cycle_limit", "machine_fault", "halted") or
+            (row["status"] == "condition_met") != (count == len(pcs))):
+        raise ValueError("invalid ordered mount observation")
+    links = separate["linked_entries"]
+    expected = []
+    for event in (links["mount_vol_pc"], links["mount_vol_success_pc"],
+                  separate.get("return_after_mount"), separate.get("line_a_after_mount")):
+        if not event or not event["condition_met"]:
+            break
+        expected.append(event["cycles"])
+    if cycles != expected:
+        raise ValueError("single cold run differs from the independently replayed mount sequence")
+    return dict(matched=count, cycles=cycles, stop=row["status"])
+
+
 def run(args):
-    exe, qualified, source = [p.resolve(strict=True) for p in (args.emulator, args.qualification, args.disk)]
+    exe, qualified = [p.resolve(strict=True) for p in (args.emulator, args.qualification)]
+    source = args.disk.resolve(strict=True) if args.disk else None
     manifest = check_inputs(exe, qualified, args.qualification_sha256, source)
+    sequence_exe = args.sequence_emulator.resolve(strict=True) if args.sequence_emulator else None
+    if sequence_exe and (sha(sequence_exe) != SEQUENCE_EMULATOR or "mount_vol_pc" not in manifest["mac"]):
+        raise ValueError("expected qualified sequence executable and mount-capable ROM")
     out = args.output.resolve()
     observer.fresh(out)
     bundle = qualified / "a"
@@ -121,12 +162,25 @@ def run(args):
         expect_visits = 4
         control = bytes.fromhex("7046 a146")
         allocator = "new_ptr_pc" in manifest["mac"]
+        mount = "mount_vol_pc" in manifest["mac"]
         if allocator != ("new_ptr_pc" in manifest["pc"]):
             raise ValueError("expected paired allocation entries")
+        if mount != ("mount_vol_pc" in manifest["pc"]) or (mount and not allocator):
+            raise ValueError("expected paired mount entries after allocation")
         if allocator:
             control += bytes.fromhex("7010 a11e 6702 4afc 2208 6602 4afc "
                                      "20bc 4a613731 0c90 4a613731 6702 4afc")
             expect_visits = 12
+        if mount:
+            # Keep both boot sectors and supply the separate allocation map,
+            # directory and file data of an independently authored MFS disk.
+            media, _ = import_module("Test-MfsVolumeMedia").original_media()
+            fixture[1024:] = media[1024:]
+            # Use an explicit drive, then require success, ioResult = 0 and
+            # a negative volume reference before the intentional final stop.
+            control += bytes.fromhex("207c 00009800 317c 0001 0016 a00f 6702 4afc "
+                                     "4a68 0010 6702 4afc 4a68 0016 6b02 4afc 7046 a146")
+            expect_visits += 10
         control += bytes.fromhex("4afc")
         fixture[510:510+len(control)] = control
         raw, carrier = work / "fixture.raw", work / "transport.img"
@@ -151,24 +205,48 @@ def run(args):
                     positive["mac"]["loaded_steps"]["last_pc"] != end_pc or
                     native["new_ptr"]["stop"] != "condition_met"):
                 raise ValueError("allocation fixture failed to reach its checked continuation")
-        carrier.write_bytes(prior.dc42_data(source).ljust(1228800, b"\0"))
-        transport_id = sha(carrier)
-        trials = [observe(exe, manifest, rom, installed, source, carrier, 128) for _ in range(3)]
+        if mount and (not linked["mount_vol_pc"]["condition_met"] or
+                      not positive["mac"].get("line_a_after_mount", {}).get("condition_met") or
+                      linked["mount_vol_failure_pc"]["condition_met"] or native["mount_vol"]["stop"] != "condition_met"):
+            raise ValueError("mount fixture failed to return a mounted volume")
+        if sequence_exe:
+            positive["mount_sequence"] = mount_sequence(sequence_exe, rom, raw, manifest["mac"], positive["mac"])
+        trials = []
+        if source:
+            carrier.write_bytes(prior.dc42_data(source).ljust(1228800, b"\0"))
+            transport_id = sha(carrier)
+            for _ in range(3):
+                trial = observe(exe, manifest, rom, installed, source, carrier, 128)
+                if sequence_exe:
+                    trial["mount_sequence"] = mount_sequence(sequence_exe, rom, source, manifest["mac"], trial["mac"])
+                trials.append(trial)
+        if sequence_exe and sha(sequence_exe) != SEQUENCE_EMULATOR:
+            raise ValueError("sequence executable identity changed")
         if any(trial != trials[0] for trial in trials[1:]) or sha(installed) != expected or sha(carrier) != transport_id:
             raise ValueError("selected repetitions or disk identities differ")
     check_inputs(exe, qualified, args.qualification_sha256, source)
-    report = dict(status="bounded-observation", qualification_sha256=args.qualification_sha256,
-                  selected_sha256=observer.SELECTED, emulator_sha256=sha(exe), installed_sha256=expected,
+    report = dict(status="bounded-observation" if source else "generated-controls-pass",
+                  qualification_sha256=args.qualification_sha256, emulator_sha256=sha(exe), installed_sha256=expected,
                   artifacts=manifest["artifacts"], manifest_sha256=sha(bundle / "manifest.json"),
                   observation_scripts={Path(mod.__file__).name:sha(Path(mod.__file__)) for mod in (prior, observer)},
                   runner_sha256=sha(Path(__file__)), control_sha256=fixture_id, generated=positive, selected=trials)
+    if sequence_exe:
+        report["sequence_emulator_sha256"] = SEQUENCE_EMULATOR
+    if source:
+        report["selected_sha256"] = observer.SELECTED
+    if mount:
+        report["observation_scripts"]["Test-MfsVolumeMedia.py"] = sha(Path(import_module("Test-MfsVolumeMedia").__file__))
     (out / "report.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     print(report["status"])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("emulator", "qualification", "disk", "output"):
+    for name in ("emulator", "qualification", "output"):
         parser.add_argument("--"+name, type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--disk", type=Path)
+    mode.add_argument("--generated-only", action="store_true", help="run just the authored control on both targets")
     parser.add_argument("--qualification-sha256", required=True)
+    parser.add_argument("--sequence-emulator", type=Path)
     run(parser.parse_args())

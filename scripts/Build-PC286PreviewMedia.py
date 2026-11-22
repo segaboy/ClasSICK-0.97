@@ -17,6 +17,15 @@ from pc286_hard_disk_loader import crc16,DISK_BYTES
 ROOT=Path(__file__).resolve().parents[1]
 BLOB=4096
 SCRATCH=0x7000
+
+def installer_layout(prefix_bytes):
+    """Keep the released layout for small images. Larger images use the
+    free space between the installer code and the BIOS track buffer."""
+    for blob, scratch in ((BLOB, SCRATCH), (2048, MAX_PAYLOAD)):
+        if blob + prefix_bytes <= min(scratch, MAX_PAYLOAD):
+            return blob, scratch
+    raise ValueError('installer staging would overlap scratch or exceed floppy loader')
+
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def build(session,assembler,linker,out):
     report=json.loads((session/'report.json').read_text())
@@ -50,12 +59,12 @@ def build_install_media(payload,entry,bss_end,assembler,linker,out):
     if not 0<=entry<len(payload)<=59*512 or not len(payload)<=bss_end<0xf000:
         raise ValueError('payload or BSS outside the near-segment budget')
     sectors=(len(payload)+511)//512
+    prefix_bytes=(sectors+1)*512
+    blob,scratch=installer_layout(prefix_bytes)
     constants={'PAYLOAD_BYTES':len(payload),'PAYLOAD_SECTORS':sectors,
                'PAYLOAD_ENTRY':entry,'PAYLOAD_BSS_END':bss_end,'PAYLOAD_CRC':crc16(payload),
-               'BLOB_OFFSET':BLOB,'SCRATCH_OFFSET':SCRATCH,
-               'PREFIX_BYTES':(sectors+1)*512,'PREFIX_SECTORS':sectors+1,'PREFIX_CRC':0}
-    if BLOB+constants['PREFIX_BYTES']>min(MAX_PAYLOAD,SCRATCH):
-        raise ValueError('installer staging would overlap scratch or exceed floppy loader')
+               'BLOB_OFFSET':blob,'SCRATCH_OFFSET':scratch,
+               'PREFIX_BYTES':prefix_bytes,'PREFIX_SECTORS':sectors+1,'PREFIX_CRC':0}
     out.mkdir(parents=True,exist_ok=False)
     commands=[]
     def assemble(name):
@@ -76,8 +85,8 @@ def build_install_media(payload,entry,bss_end,assembler,linker,out):
     prefix=boot+bytes(510-len(boot))+b'\x55\xaa'+payload+bytes(sectors*512-len(payload))
     constants['PREFIX_CRC']=crc16(prefix)
     installer=assemble('install')
-    if len(installer)>BLOB:raise ValueError('installer exceeds reserved code area')
-    stage=installer+bytes(BLOB-len(installer))+prefix
+    if len(installer)>blob:raise ValueError('installer exceeds reserved code area')
+    stage=installer+bytes(blob-len(installer))+prefix
     (out/'hard-disk.img').write_bytes(prefix+bytes(DISK_BYTES-len(prefix)))
     (out/'installer-stage.bin').write_bytes(stage)
     (out/'install-floppy.img').write_bytes(floppy(stage,0,verify_payload=True))

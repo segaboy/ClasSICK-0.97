@@ -183,17 +183,25 @@ static uint32_t arithmetic_result(transaction *t,unsigned op,unsigned width,uint
     if(op!=IMM_CMP)t->frame.sr=(uint16_t)((t->frame.sr&0xffefu)|(carry?16u:0u));
     return value;
 }
+static cs_m68k_result set_status(transaction *t,uint32_t value)
+{
+    if((value&0xa000u)!=0x2000u)return CS_M68K_MODE;
+    t->frame.sr=(uint16_t)(value&0xa71fu);
+    return CS_M68K_OK;
+}
 static cs_m68k_result immediate(transaction *t,uint16_t word)
 {
     unsigned op=word>>8,size=(word>>6)&3u,mode=(word>>3)&7u,reg=word&7u;
     int logical=op==IMM_OR || op==IMM_AND || op==IMM_EOR;
     if(!logical && op!=IMM_ADD && op!=IMM_SUB && op!=IMM_CMP)return CS_M68K_OPCODE;
     int ccr=logical && (word&0xffu)==0x3cu;
-    if(!ccr && (size==3 || mode==1 || (mode==7 && reg>1)))return CS_M68K_OPCODE;
+    int sr=logical && (word&0xffu)==0x7cu;
+    if(!ccr && !sr && (size==3 || mode==1 || (mode==7 && reg>1)))return CS_M68K_OPCODE;
     unsigned width=1u<<size;
     uint32_t operand_mask=mask(width),right,left,at=0,value;
     cs_m68k_result status=extension(t,width==4?4u:2u,&right);
     if(status!=CS_M68K_OK)return status;
+    if(sr)return set_status(t,logical_immediate(op,t->frame.sr,right));
     if(ccr){
         value=logical_immediate(op,t->frame.sr,right);
         t->frame.sr=(uint16_t)((t->frame.sr&0xffe0u)|(value&0x1fu));
@@ -229,12 +237,119 @@ static cs_m68k_result quick_or_unary(transaction *t,uint16_t word)
     if(status!=CS_M68K_OK)return status;
     if(quick)value=arithmetic_result(t,(word&0x0100u)?IMM_SUB:IMM_ADD,width,value,amount);
     else {
-        int test=(word>>8)==0x4au;
-        if(!test)value=0;
-        flags(&t->frame,value,width);
-        if(test)return CS_M68K_OK;
+        switch(word>>8){
+            case 0x44: value=arithmetic_result(t,IMM_SUB,width,0,value);break;
+            case 0x46: value=(~value)&mask(width);flags(&t->frame,value,width);break;
+            case 0x4a: flags(&t->frame,value,width);return CS_M68K_OK;
+            default: value=0;flags(&t->frame,value,width);break;
+        }
     }
     return store_alu_operand(t,mode,reg,width,at,value);
+}
+static cs_m68k_result register_alu(transaction *t,uint16_t word)
+{
+    unsigned family=word>>12,dn=(word>>9)&7u,opmode=(word>>6)&7u;
+    unsigned mode=(word>>3)&7u,reg=word&7u,size=opmode&3u;
+    unsigned op;
+    switch(family){
+        case 8: op=IMM_OR;break;
+        case 9: op=IMM_SUB;break;
+        case 11:op=opmode>=4 && size!=3?IMM_EOR:IMM_CMP;break;
+        case 12:op=IMM_AND;break;
+        default:op=IMM_ADD;break;
+    }
+    uint32_t left,right,at=0,value;
+    cs_m68k_result status;
+    if(size==3){
+        if(op==IMM_AND || op==IMM_OR)return CS_M68K_OPCODE;
+        unsigned width=opmode==3?2u:4u;
+        status=source(t,mode,reg,width,&right);
+        if(status!=CS_M68K_OK)return status;
+        if(width==2)right=sign_extend(right,16);
+        left=t->frame.a[dn];
+        if(op==IMM_CMP)(void)arithmetic_result(t,op,4,left,right);
+        else t->frame.a[dn]=op==IMM_ADD?left+right:left-right;
+        return CS_M68K_OK;
+    }
+    unsigned width=1u<<size;
+    if(opmode<4){
+        if(mode==1 && (op==IMM_AND || op==IMM_OR))return CS_M68K_OPCODE;
+        status=source(t,mode,reg,width,&right);
+        mode=0;
+        reg=dn;
+        left=t->frame.d[dn]&mask(width);
+    } else {
+        /* Dn-to-Dn has a destination encoding only for EOR. The other
+         * register slots encode ADDX, SUBX, ABCD, SBCD, EXG or CMPM. */
+        if(mode==1 || (mode==0 && op!=IMM_EOR) || (mode==7 && reg>1))return CS_M68K_OPCODE;
+        right=t->frame.d[dn]&mask(width);
+        status=read_alu_operand(t,mode,reg,width,&at,&left);
+    }
+    if(status!=CS_M68K_OK)return status;
+    if(op==IMM_ADD || op==IMM_SUB || op==IMM_CMP){
+        value=arithmetic_result(t,op,width,left,right);
+        if(op==IMM_CMP)return CS_M68K_OK;
+    } else {
+        value=logical_immediate(op,left,right);
+        flags(&t->frame,value,width);
+    }
+    return store_alu_operand(t,mode,reg,width,at,value);
+}
+static cs_m68k_result bit_operation(transaction *t,uint16_t word)
+{
+    unsigned action=(word>>6)&3u,mode=(word>>3)&7u,reg=word&7u;
+    int dynamic=(word&0x0100u)!=0;
+    if(mode==1 || (mode==7 && reg>(action?1u:dynamic?4u:3u)))return CS_M68K_OPCODE;
+    uint32_t number=t->frame.d[(word>>9)&7u];
+    cs_m68k_result status;
+    if(!dynamic){
+        status=extension(t,2,&number);
+        if(status!=CS_M68K_OK)return status;
+        if(number>0xffu)return CS_M68K_OPCODE;
+    }
+    unsigned width=mode==0?4u:1u;
+    uint32_t at=0,value,bit=(uint32_t)1u<<(number&(width*8u-1u));
+    if(action==0)status=source(t,mode,reg,width,&value);
+    else status=read_alu_operand(t,mode,reg,width,&at,&value);
+    if(status!=CS_M68K_OK)return status;
+    t->frame.sr=(uint16_t)((t->frame.sr&~4u)|((value&bit)?0u:4u));
+    if(action==0)return CS_M68K_OK;
+    if(action==1)value^=bit;
+    else if(action==2)value&=~bit;
+    else value|=bit;
+    return store_alu_operand(t,mode,reg,width,at,value);
+}
+static cs_m68k_result status_move(transaction *t,uint16_t word)
+{
+    unsigned mode=(word>>3)&7u,reg=word&7u;
+    uint32_t at=0,value;
+    if(mode==1)return CS_M68K_OPCODE;
+    if((word>>8)==0x40u){
+        if(mode==7 && reg>1)return CS_M68K_OPCODE;
+        cs_m68k_result status=read_alu_operand(t,mode,reg,2,&at,&value);
+        if(status!=CS_M68K_OK)return status;
+        return store_alu_operand(t,mode,reg,2,at,t->frame.sr&0xa71fu);
+    }
+    cs_m68k_result status=source(t,mode,reg,2,&value);
+    if(status!=CS_M68K_OK)return status;
+    if((word>>8)==0x44u)t->frame.sr=(uint16_t)((t->frame.sr&0xffe0u)|(value&0x1fu));
+    else return set_status(t,value);
+    return CS_M68K_OK;
+}
+static void swap_or_extend(transaction *t,uint16_t word)
+{
+    unsigned reg=word&7u;
+    uint32_t value=t->frame.d[reg];
+    if((word&0xfff8u)==0x4840u){
+        value=(value<<16)|(value>>16);
+    } else if((word&0x40u)==0){
+        value=(value&0xffff0000u)|(sign_extend(value&0xffu,8)&0xffffu);
+        t->frame.d[reg]=value;
+        flags(&t->frame,value,2);
+        return;
+    } else value=sign_extend(value&0xffffu,16);
+    t->frame.d[reg]=value;
+    flags(&t->frame,value,4);
 }
 static int condition(unsigned c,uint16_t sr)
 {
@@ -247,6 +362,46 @@ static int condition(unsigned c,uint16_t sr)
         case 12:return n==v;case 13:return n!=v;
         case 14:return !z && n==v;default:return z || n!=v;
     }
+}
+static cs_m68k_result set_condition(transaction *t,uint16_t word)
+{
+    unsigned code=(word>>8)&15u,mode=(word>>3)&7u,reg=word&7u;
+    if(mode==1 || (mode==7 && reg>1))return CS_M68K_OPCODE;
+    uint32_t at=0,unused;
+    cs_m68k_result status=read_alu_operand(t,mode,reg,1,&at,&unused);
+    if(status!=CS_M68K_OK)return status;
+    return store_alu_operand(t,mode,reg,1,at,code!=1 && condition(code,t->frame.sr)?0xffu:0);
+}
+static cs_m68k_result shift_rotate(transaction *t,uint16_t word)
+{
+    unsigned size=(word>>6)&3u,reg=word&7u,field=(word>>9)&7u;
+    unsigned width,mode,operation,count;
+    uint32_t at=0,value;
+    if(size==3){
+        mode=(word>>3)&7u;
+        if(field>3 || mode<2 || (mode==7 && reg>1))return CS_M68K_OPCODE;
+        width=2;operation=field;count=1;
+    } else {
+        mode=0;width=1u<<size;operation=(word>>3)&3u;
+        count=(word&0x20u)?(unsigned)(t->frame.d[field]&63u):(field?field:8u);
+    }
+    cs_m68k_result status=read_alu_operand(t,mode,reg,width,&at,&value);
+    if(status!=CS_M68K_OK)return status;
+    uint32_t bits=mask(width),sign=(bits>>1)+1u;
+    int left=(word&0x100u)!=0,extend=(t->frame.sr&16u)!=0;
+    int carry=operation==2 && extend,overflow=0;
+    for(unsigned i=0;i<count;++i){
+        int negative=(value&sign)!=0;
+        carry=left?negative:(value&1u)!=0;
+        int incoming=operation==3?carry:operation==2?extend:operation==0 && !left && negative;
+        if(left)value=((value<<1)&bits)|(uint32_t)incoming;
+        else value=(value>>1)|(incoming?sign:0);
+        if(left && operation==0 && negative!=((value&sign)!=0))overflow=1;
+        if(operation!=3)extend=carry;
+    }
+    flags(&t->frame,value,width);
+    t->frame.sr=(uint16_t)((t->frame.sr&~16u)|(extend?16u:0u)|(overflow?2u:0u)|(carry?1u:0u));
+    return store_alu_operand(t,mode,reg,width,at,value);
 }
 static cs_m68k_result target(transaction *t,uint32_t at)
 {
@@ -536,12 +691,27 @@ static cs_m68k_result step(const cs_guest_map *m,cs_trap_gateway *g,
     /* A null legacy dispatch still reaches the native gateway. Guarded stepping
      * refuses the entire A-line class before either service route is entered. */
     if((guard!=0 || backend!=0) && kind==10) return done(r,CS_M68K_POLICY);
-    if(kind==0) {status=immediate(&t,word);t.frame.pc=t.cursor;}
+    if(kind==0) {
+        status=((word&0x0100u) || (word>>8)==8u)?bit_operation(&t,word):immediate(&t,word);
+        t.frame.pc=t.cursor;
+    }
     else if(kind>=1 && kind<=3) {status=move(&t,word);t.frame.pc=t.cursor;}
+    else if(kind==8 || kind==9 || kind==11 || kind==12 || kind==13) {
+        status=register_alu(&t,word);t.frame.pc=t.cursor;
+    }
     else if(kind==6) status=branch(&t,word);
     else if((word&0xF0F8u)==0x50C8u)status=counted_branch(&t,word);
-    else if((kind==5 && (word&0xc0u)!=0xc0u) || (word>>8)==0x42u || (word>>8)==0x4au) {
+    else if(kind==5 && (word&0xc0u)==0xc0u) {status=set_condition(&t,word);t.frame.pc=t.cursor;}
+    else if(kind==14) {status=shift_rotate(&t,word);t.frame.pc=t.cursor;}
+    else if(kind==5 || (word>>8)==0x42u || (word>>8)==0x4au ||
+            (((word>>8)==0x44u || (word>>8)==0x46u) && (word&0xc0u)!=0xc0u)) {
         status=quick_or_unary(&t,word);t.frame.pc=t.cursor;
+    }
+    else if((word&0xffc0u)==0x40c0u || (word&0xffc0u)==0x44c0u || (word&0xffc0u)==0x46c0u) {
+        status=status_move(&t,word);t.frame.pc=t.cursor;
+    }
+    else if((word&0xfff8u)==0x4840u || (word&0xffb8u)==0x4880u) {
+        swap_or_extend(&t,word);t.frame.pc=t.cursor;
     }
     else if((word&0xFB80u)==0x4880u)status=multiple_registers(&t,word);
     else if((word&0xF100u)==0x7000u) {

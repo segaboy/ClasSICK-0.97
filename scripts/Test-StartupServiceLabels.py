@@ -26,6 +26,7 @@ DISK_SHA = "1e03b75a05bbf441ae4e1808f70e38ffe0a07e3cc3298de151c0d2775552c647"
 def inputs():
     pending = list(product.MAC) + [ASSEMBLY]
     files = {product.LINKER_SCRIPT, "scripts/Build-DiskStartup.py", "scripts/Build-PC286PreviewMedia.py",
+             "scripts/Test-MfsVolumeMedia.py",
              "scripts/m68k_windows_toolchain.py", "scripts/pc286_loader.py", "scripts/pc286_hard_disk_loader.py",
              Path(__file__).relative_to(ROOT).as_posix()}
     while pending:
@@ -123,8 +124,12 @@ def classify(exe, rom, disk, layout, unhandled_only=False):
     raise ValueError("no owned service terminal after gateway entry")
 
 
-def fixture(code):
-    raw = bytearray(409600)
+def fixture(code, with_volume=False):
+    if with_volume:
+        disk, _ = import_module("Test-MfsVolumeMedia").original_media()
+        raw = bytearray(disk)
+    else:
+        raw = bytearray(409600)
     struct.pack_into(">HHH", raw, 0, 0x4c4b, 0x6000, 506)  # Cross-sector entry.
     raw[510:510+len(code)] = code
     return raw
@@ -155,6 +160,12 @@ def unhandled_controls(layout):
     yield "newptr-then-read", newptr + bytes.fromhex("a002 60fe"), "PBRead"
     yield "newptr-then-unlisted", newptr + bytes.fromhex("a0fc 60fe"), "unmatched"
     yield "newptr-alone", newptr + bytes.fromhex("60fe 60fe"), no_call
+    # Reach a different unsupported call only after the real mount has
+    # returned the expected status and updated the caller's parameter block.
+    mount = bytes.fromhex("207c00009800 317c00010016 a00f")
+    yield "mount-then-read", mount + bytes.fromhex("6702 60fe 4a680010 6702 60fe "
+                                                   "4a680016 6b02 60fe a002 60fe"), "PBRead"
+    yield "bad-volume-then-write", mount + bytes.fromhex("6b02 60fe 4a680010 6b02 60fe a003 60fe"), "PBWrite"
     # Patch the PBRead slot to a guest RTS handler at $8300. Reach PBWrite
     # only after Set, Get and that handler return with its original value.
     patched = bytearray.fromhex("7002 207c00008300 a047 a146 a002 0c401234 6602 a003 60fe")
@@ -197,7 +208,7 @@ def run(args):
         with TemporaryDirectory(dir=out) as tmp:
             disk = Path(tmp)/"authored.raw"
             for case, code, expected in fixture_cases(layout):
-                disk.write_bytes(fixture(code))
+                disk.write_bytes(fixture(code, with_volume=(case == "mount-then-read")))
                 observed = classify(exe, out/"a"/ROM, disk, layout, unhandled)
                 if observed != expected:
                     raise ValueError(f"authored control {case} observed {observed}, expected {expected}")

@@ -20,7 +20,9 @@ ROOT = media.ROOT
 ROM = "disk-startup-mac128k.rom"
 INSTALLER = "disk-startup-286-installer.img"
 SHARED = ["core/storage/block-read.c", "core/storage/mac-boot-header.c",
-          "personality/system1/startup-globals.c", "personality/system1/startup-heap.c"]
+          "core/storage/mfs-read.c", "core/storage/mfs-volume.c",
+          "personality/system1/startup-globals.c", "personality/system1/startup-heap.c",
+          "personality/system1/startup-mount.c"]
 MAC = [*SHARED, "core/services/traps.c", "arch/m68k/disk-startup-reset.S", "platform/mac128k/iwm-read.c",
        "platform/mac128k/iwm-capture.S", "platform/mac128k/startup-floppy.c", "platform/mac128k/disk-startup.c"]
 PC = [*SHARED, "core/cpu/m68k.c", "core/cpu/m68k-bus.c", "core/memory/guest.c",
@@ -94,7 +96,9 @@ def build(m68k_bin, tool, assembler, output):
                 if kind not in ("static", "dynamic,bounded"):
                     raise ValueError("unbounded Mac C stack frame: " + label)
                 frames[label.rsplit(":", 1)[-1]] = int(count)
-        if not frames or sum(frames.values()) >= 0x4000-0x2000:
+        work_begin, work_end = symbols["__mount_work_begin"], symbols["__mount_work_end"]
+        mount_stack = symbols["__mount_stack_top"]
+        if not frames or sum(frames.values()) >= 0x4000-mount_stack:
             raise ValueError("missing stack report or C frames exceed startup stack reservation")
         image = raw.read_bytes()
         vectors = struct.unpack_from(">64I", image)
@@ -105,6 +109,9 @@ def build(m68k_bin, tool, assembler, output):
             ("new_ptr_dispatch_pc", "cs_mac_new_ptr_dispatch"),
             ("new_ptr_success_pc", "cs_mac_new_ptr_success"),
             ("new_ptr_failure_pc", "cs_mac_new_ptr_failure"),
+            ("mount_vol_pc", "cs_mac_mount_vol"),
+            ("mount_vol_success_pc", "cs_mac_mount_vol_success"),
+            ("mount_vol_failure_pc", "cs_mac_mount_vol_failure"),
             ("service_return_pc", "cs_mac_startup_service_return"),
             ("line_a_pc", "cs_mac_startup_line_a"),
             ("startup_stop_pc", "cs_mac_startup_stop"))}
@@ -115,22 +122,26 @@ def build(m68k_bin, tool, assembler, output):
             len(set(service_pcs.values())) != len(service_pcs) or
             any(addr & 1 or not 0x400104 <= addr < symbols["__rom_code_end"]
                 for addr in (*vectors[1:], *service_pcs.values())) or
-            not 0xb00 <= symbols["__data_start"] <= symbols["__bss_end"] <= 0x2000 <= vectors[0] <= 0x7800):
+            (work_begin, work_end, mount_stack) != (0x2000, 0x2800, 0x2c00) or
+            not 0xb00 <= symbols["__data_start"] <= symbols["__bss_end"] <= work_begin <= vectors[0] <= 0x7800):
             raise ValueError("Mac ROM vectors or linked layout differ")
         (result/ROM).write_bytes(image.ljust(65536, b"\xff"))
         objects = []
         for index, src in enumerate(PC):
             obj = work/f"pc{index}.obj"
-            run(tool/"binnt64/wcc.exe", "-zq", "-2", "-ms", "-zl", "-s", "-os", "-zastd=c99",
+            run(tool/"binnt64/wcc.exe", "-zq", "-2", "-ms", "-zm", "-zl", "-s", "-os", "-zastd=c99",
                 "-we", "-dCS_C16_REQUIRE_16BIT", "-i="+str(tool/"h"), "-fo="+str(obj), ROOT/src)
             objects.append(str(obj))
         linker, binary, mapping = tool/"binnt64/wlink.exe", work/"pc.bin", work/"pc.map"
-        run(linker, "format", "raw", "bin", "option", "start=start_", "option", "nodefaultlibs",
+        run(linker, "format", "raw", "bin", "option", "start=start_", "option", "nodefaultlibs", "option", "eliminate",
             "option", "map="+str(mapping), "name", binary, "file", ",".join(objects))
         text = mapping.read_text()
         entry = re.search(r"Entry point address:\s*([0-9a-fA-F]+)", text)
         native_pcs = {}
-        for field, name in (("startup_step_pc", "cs_s1_banked_startup_step_"),
+        for field, name in (("startup_step_pc", "cs_s1_banked_volume_step_"),
+                            ("mount_vol_pc", "cs_pc286_startup_mount_vol_"),
+                            ("mount_vol_success_pc", "cs_pc286_publish_mount_"),
+                            ("mount_vol_failure_pc", "cs_pc286_mount_error_"),
                             ("new_ptr_pc", "cs_pc286_startup_new_ptr_")):
             match = re.search(r"^\s*([0-9a-fA-F]+)[+*]?\s+"+name+r"\s*$", text, re.M)
             if not match or int(match[1], 16) >= binary.stat().st_size:
@@ -153,7 +164,8 @@ def build(m68k_bin, tool, assembler, output):
             pc_assembler=package["assembler_sha256"], pc_linker=package["linker_sha256"],
             mac=dict(rom_used=len(image), reset_sp=vectors[0], reset_pc=vectors[1],
                      exception_vectors=list(vectors[2:]), ram_data_start=symbols["__data_start"],
-                     ram_bss_end=symbols["__bss_end"], entry_stack_top=0x7800,
+                     ram_bss_end=symbols["__bss_end"], mount_work_begin=work_begin, mount_work_end=work_end,
+                     mount_stack_top=mount_stack, entry_stack_top=0x7800,
                      **service_pcs, c_stack_frames=dict(sorted(frames.items())),
                      iwm_wire_bytes=706, iwm_decoded_bytes=524),
             pc=dict(payload_sha256=sha(binary), installed_disk_sha256=package["images"]["hard-disk.img"],

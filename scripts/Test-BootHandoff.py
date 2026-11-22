@@ -17,7 +17,7 @@ from pc286_hard_disk_loader import DISK_BYTES
 
 original = import_module("Test-BootBlockImage")
 ROOT = original.ROOT
-PC = original.PC[:-1] + ["platform/pc286/mac128k-ram.c", "personality/system1/startup-globals.c",
+PC = original.PC[:-1] + ["platform/pc286/mac128k-ram.c", "platform/pc286/mac128k-transfer.c", "personality/system1/startup-globals.c",
                          "probes/pc286/boot-handoff.c"]
 MAC = original.MAC[:-1] + ["personality/system1/startup-globals.c", "probes/mac128k/boot-handoff.c",
                            "probes/mac128k/boot-handoff-entry.S"]
@@ -366,6 +366,18 @@ def main():
                                                        ("unmapped-write", unmapped, False),
                                                        ("bad-header", bad, False), ("failed-read", authored, True))]
         report["trials"].append(check_alias(args.emulator, out, report))
+        # Original register arithmetic and bit-index controls. Return only if
+        # (5 + 28) XOR (1 << 5) equals one. A wrong result stays in the loop.
+        alu = bytearray(authored)
+        program = bytes.fromhex("7005 721c d240 0841 0005 40c3 44fc0010 46c3 4841 4841 4881 "
+                                "e349 e249 4641 4641 007c0000 48e7c000 7000 7200 4cdf0003 "
+                                "0c41 0001 57c4 6602 4e75 60fe")
+        alu[510:510+len(program)] = program
+        checked = trial(args.emulator, out, report, out, alu, "register-alu", 24)
+        if (checked["pc"] != dict(stop=5, completed_steps=24, pc=0x7ffe, first_successor=0x81fe, cpu_status=0)
+                or checked["mac_bounded"]["pc"] != 0x7ffe or checked["mac_bounded"]["returned"] != 24):
+            raise ValueError("register arithmetic and bit control did not return on both targets")
+        report["trials"].append(checked)
         report["status"] = "generated-controls-pass"
     if sha(args.emulator) != PIN:
         raise ValueError("emulator changed during run")

@@ -6,20 +6,28 @@
 #include "../../personality/system1/banked-services.h"
 #include "../../personality/system1/startup-globals.h"
 #include "../../personality/system1/startup-heap.h"
+#include "../../personality/system1/startup-mount.h"
 
 static cs_pc286_m68k_memory memory;
 static cs_m68k_transfer_backend backend;
 static cs_trap_frame cpu;
+static cs_pc286_floppy floppy;
+static cs_block_device disk;
 /* The loader zeroes BSS. Only the active union member lives past startup. */
 static union {
     struct {
-        cs_pc286_floppy floppy;
-        cs_block_device disk;
         cs_mac_boot_workspace workspace;
         cs_mac_boot_header header;
     } load;
     uint8_t globals[CS_MAC128K_GLOBALS_BYTES];
-    struct { cs_trap_gateway traps; cs_s1_patch_state patches; cs_startup_heap heap; } running;
+    struct {
+        cs_trap_gateway traps;
+        cs_s1_patch_state patches;
+        cs_startup_heap heap;
+        uint32_t online_vcb;
+        cs_mfsv_workspace workspace;
+        cs_mfsv_volume volume;
+    } running;
 } phase;
 
 static void post(uint8_t code);
@@ -82,6 +90,30 @@ static void clear_ram(uint32_t address,uint32_t bytes)
     }
 }
 
+/* Ordinary canonical RAM in the fixed map. All of these multi-byte stores
+ * take place only after admission of the whole transaction. */
+static void store_word(uint32_t address,uint16_t value)
+{
+    *bank_address(address)=(uint8_t)(value>>8);
+    *bank_address(address+1)=(uint8_t)value;
+}
+static void store_long(uint32_t address,uint32_t value)
+{
+    store_word(address,(uint16_t)(value>>16));
+    store_word(address+2,(uint16_t)value);
+}
+static void store_return(uint32_t scratch,const cs_trap_frame *next)
+{
+    store_word(scratch,next->sr);
+    store_long(scratch+2,next->pc);
+}
+static void result_word(const cs_trap_frame *before,cs_trap_frame *next,uint16_t code)
+{
+    next->d[0]=(before->d[0]&0xffff0000UL)|code;
+    next->sr=(uint16_t)((before->sr&0xfff0u)|(code==0?4u:((code&0x8000u)?8u:0u)));
+    next->pc=before->pc+2;
+}
+
 /* The callback is called only for a NewPtr entry resolved to our ROM token.
  * It receives a validated CPU/stack and the proposed, unpublished frame. */
 cs_m68k_result cs_pc286_startup_new_ptr(const cs_trap_frame *before,
@@ -117,21 +149,132 @@ cs_m68k_result cs_pc286_startup_new_ptr(const cs_trap_frame *before,
     report->memory=backend.scalar.span(backend.scalar.context,CS_STARTUP_MEM_ERR,2,CS_GUEST_WRITE);
     if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
     uint16_t code=(uint16_t)reply.code;
-    next->d[0]=(before->d[0]&0xffff0000UL)|code;
+    result_word(before,next,code);
     next->a[0]=reply.value;
-    next->sr=(uint16_t)((before->sr&0xfff0u)|(code==0?4u:((code&0x8000u)?8u:0u)));
-    next->pc=before->pc+2;
     event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
     if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
 
     /* The outer dispatcher preflighted all six scratch bytes. Use only
      * stable ordinary RAM now; none of these stores can subsequently fail. */
     clear_ram(reply.value,clear);
-    *bank_address(CS_STARTUP_MEM_ERR)=(uint8_t)(code>>8);
-    *bank_address(CS_STARTUP_MEM_ERR+1)=(uint8_t)code;
-    *bank_address(scratch)=(uint8_t)(next->sr>>8);*bank_address(scratch+1)=(uint8_t)next->sr;
-    for(unsigned n=0;n<4;++n)*bank_address(scratch+2+n)=(uint8_t)(next->pc>>((3u-n)*8u));
+    store_word(CS_STARTUP_MEM_ERR,code);
+    store_return(scratch,next);
     phase.running.heap=candidate;
+    return CS_M68K_OK;
+}
+
+static int overlaps(uint32_t left,uint32_t left_bytes,uint32_t right,uint32_t right_bytes)
+{
+    return left<right+right_bytes && right<left+left_bytes;
+}
+
+/* All stack and patch return slots in this profile are canonical RAM. */
+static int live_return(uint32_t at,uint32_t bytes,uint32_t scratch)
+{
+    if(overlaps(at,bytes,scratch,6))return 1;
+    for(unsigned i=0;i<phase.running.patches.depth;++i)
+        if(overlaps(at,bytes,phase.running.patches.calls[i].slot,4))return 1;
+    return 0;
+}
+
+static cs_m68k_result mount_access(cs_m68k_bus_report *report,const cs_m68k_guard *guard,
+    cs_m68k_guard_event *event,cs_m68k_guard_kind kind,uint32_t address,uint32_t bytes)
+{
+    event->kind=kind;event->address=address;event->bytes=bytes;
+    event->access=kind==CS_M68K_GUARD_READ?CS_GUEST_READ:CS_GUEST_WRITE;
+    report->address=address;report->bytes=bytes;report->access=event->access;
+    if(!guard->check(guard->context,event))return CS_M68K_POLICY;
+    report->memory=backend.scalar.span(backend.scalar.context,address,bytes,event->access);
+    return report->memory==CS_GUEST_OK?CS_M68K_OK:CS_M68K_ADDRESS;
+}
+
+static void copy_to_ram(uint32_t address,const uint8_t *source,unsigned size)
+{
+    while(size){
+        unsigned count=(unsigned)(0x8000UL-(address&0x7fffUL));
+        if(size<count)count=size;
+        volatile uint8_t __far *dest=bank_address(address);
+        address+=count;size-=count;
+        while(count--)*dest++=*source++;
+    }
+}
+
+/* Success commits the file system structures, default and queue together.
+ * The only media supplying these structures is the bound Macintosh disk. */
+void cs_pc286_publish_mount(uint32_t pb,uint32_t vcb,const cs_startup_heap *candidate)
+{
+    uint8_t record[CS_STARTUP_VCB_BYTES];
+    cs_startup_mount_vcb(record,vcb,&phase.running.volume);
+    copy_to_ram(vcb,record,sizeof record);
+    copy_to_ram(vcb+sizeof record,phase.running.volume.map,sizeof phase.running.volume.map);
+    copy_to_ram(vcb+sizeof record+sizeof phase.running.volume.map,phase.running.workspace.data,CS_BLOCK_BYTES);
+    store_long(0x352,vcb);
+    store_word(0x356,0);
+    store_long(0x358,vcb);
+    store_long(0x35c,vcb);
+    store_word(pb+22,(uint16_t)CS_STARTUP_VOLUME_REF);
+    store_word(pb+16,0);
+    phase.running.heap=*candidate;
+    phase.running.online_vcb=vcb;
+}
+
+void cs_pc286_mount_error(uint32_t pb,int16_t code)
+{
+    store_word(pb+16,(uint16_t)code);
+}
+
+cs_m68k_result cs_pc286_startup_mount_vol(const cs_trap_frame *before,
+    cs_trap_frame *next,cs_m68k_bus_report *report,uint32_t scratch,const cs_m68k_guard *guard)
+{
+    const uint32_t logical=before->a[0],pb=logical&0x1ffffUL;
+    uint32_t drive,vcb=0;
+    cs_startup_heap candidate=phase.running.heap;
+    cs_m68k_guard_event event;
+    event.word=report->cpu.word;event.before=before;event.proposed=next;
+    if(logical>=0x400000UL || (logical&1) || pb<0x828 || pb>0x20000UL-24 ||
+            overlaps(pb,24,0xb00,0x2100) || live_return(pb,24,scratch) ||
+            (phase.running.online_vcb && overlaps(pb,24,phase.running.online_vcb,CS_STARTUP_MOUNT_BYTES)))
+        return CS_M68K_POLICY;
+    cs_m68k_result status=mount_access(report,guard,&event,CS_M68K_GUARD_READ,logical+22,2);
+    if(status!=CS_M68K_OK)return status;
+    report->memory=backend.scalar.read(backend.scalar.context,logical+22,2,CS_GUEST_READ,&drive);
+    if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
+    status=mount_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+16,2);
+    if(status!=CS_M68K_OK)return status;
+    int16_t code=cs_startup_mount_read(&disk,&phase.running.workspace,&phase.running.volume,
+                                       (int16_t)drive,phase.running.online_vcb);
+    if(!code){
+        cs_mm_reply allocation;
+        if(!cs_startup_new_ptr(&candidate,CS_STARTUP_SYS_ZONE,CS_STARTUP_HEAP_END,
+                0xa51e,CS_STARTUP_MOUNT_BYTES,&allocation))return CS_M68K_POLICY;
+        code=allocation.code;vcb=allocation.value;
+    }
+    if(!code){
+        const uint16_t existing_pointers[]={0x352,0x358,0x35c};
+        for(unsigned i=0;i<3;++i){
+            uint32_t existing;
+            uint32_t address=existing_pointers[i];
+            status=mount_access(report,guard,&event,CS_M68K_GUARD_READ,address,4);
+            if(status!=CS_M68K_OK)return status;
+            report->memory=backend.scalar.read(backend.scalar.context,address,4,CS_GUEST_READ,&existing);
+            if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
+            if(existing)return CS_M68K_POLICY;
+        }
+        if(overlaps(vcb,CS_STARTUP_MOUNT_BYTES,pb,24) || live_return(vcb,CS_STARTUP_MOUNT_BYTES,scratch))
+            return CS_M68K_POLICY;
+        status=mount_access(report,guard,&event,CS_M68K_GUARD_WRITE,vcb,CS_STARTUP_MOUNT_BYTES);
+        if(status!=CS_M68K_OK)return status;
+        status=mount_access(report,guard,&event,CS_M68K_GUARD_WRITE,0x352,14);
+        if(status!=CS_M68K_OK)return status;
+        status=mount_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+22,2);
+        if(status!=CS_M68K_OK)return status;
+    }
+    result_word(before,next,(uint16_t)code);
+    event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
+    if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
+    if(!code)cs_pc286_publish_mount(pb,vcb,&candidate);
+    else cs_pc286_mount_error(pb,code);
+    store_return(scratch,next);
     return CS_M68K_OK;
 }
 
@@ -142,23 +285,25 @@ void start(void)
     static const cs_trap_config directory={0x400000UL,0x1000,0x11000UL,0x400000UL,0x400002UL,0x400020UL};
     cs_m68k_bus_report report;
     if(!bind_ram())fail(0xd1);
-    if(!cs_pc286_floppy_bind(&phase.load.floppy,0,800,&phase.load.disk) ||
-        cs_mac_boot_header_read(&phase.load.disk,&phase.load.workspace,&phase.load.header)!=CS_MAC_BOOT_OK)
+    if(!cs_pc286_floppy_bind(&floppy,0,800,&disk) ||
+        cs_mac_boot_header_read(&disk,&phase.load.workspace,&phase.load.header)!=CS_MAC_BOOT_OK)
         fail(0xd0);
     if(!seed(0x8000,phase.load.workspace.area,CS_MAC_BOOT_AREA_BYTES))fail(0xd1);
-    /* Release the floppy provider and both native sector buffers. A clean
-     * temporary page is needed because only four globals are initialized. */
+    /* Release the boot-header workspace. The separate real floppy remains
+     * bound for subsequent File Manager calls. */
     for(unsigned i=0;i<sizeof phase.globals;++i)phase.globals[i]=0;
     if(!cs_mac128k_seed_startup_globals(phase.globals,sizeof phase.globals))fail(0xd1);
     cs_startup_heap_globals(phase.globals);
     if(!seed(CS_MAC128K_GLOBALS_BASE,phase.globals,sizeof phase.globals))fail(0xd1);
     if(cs_trap_init(&phase.running.traps,&directory)!=CS_TRAP_OK ||
-        cs_trap_set(&phase.running.traps,0x1e,CS_S1_STARTUP_NEW_PTR_TOKEN)!=CS_TRAP_OK)fail(0xd1);
+        cs_trap_set(&phase.running.traps,0x1e,CS_S1_STARTUP_NEW_PTR_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,15,CS_S1_STARTUP_MOUNT_VOL_TOKEN)!=CS_TRAP_OK)fail(0xd1);
     cs_startup_heap_init(&phase.running.heap);
+    phase.running.online_vcb=0;
     uint8_t *state=(uint8_t *)&phase.running.patches;
     for(unsigned i=0;i<sizeof phase.running.patches;++i)state[i]=0;
     cpu.pc=0x8002;cpu.a[0]=0x8000;cpu.a[7]=0x7800;cpu.sr=0x2700;
     for(;;)
-        if(cs_s1_banked_startup_step(&backend,&phase.running.traps,&cpu,&report,&stack,
-                &guard,&phase.running.patches,cs_pc286_startup_new_ptr)!=CS_M68K_OK)fail(0xd2);
+        if(cs_s1_banked_volume_step(&backend,&phase.running.traps,&cpu,&report,&stack,
+                &guard,&phase.running.patches,cs_pc286_startup_new_ptr,cs_pc286_startup_mount_vol)!=CS_M68K_OK)fail(0xd2);
 }
