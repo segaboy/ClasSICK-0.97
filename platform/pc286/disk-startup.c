@@ -177,7 +177,7 @@ static int live_return(uint32_t at,uint32_t bytes,uint32_t scratch)
     return 0;
 }
 
-static cs_m68k_result mount_access(cs_m68k_bus_report *report,const cs_m68k_guard *guard,
+static cs_m68k_result service_access(cs_m68k_bus_report *report,const cs_m68k_guard *guard,
     cs_m68k_guard_event *event,cs_m68k_guard_kind kind,uint32_t address,uint32_t bytes)
 {
     event->kind=kind;event->address=address;event->bytes=bytes;
@@ -235,11 +235,11 @@ cs_m68k_result cs_pc286_startup_mount_vol(const cs_trap_frame *before,
             overlaps(pb,24,0xb00,0x2100) || live_return(pb,24,scratch) ||
             (phase.running.online_vcb && overlaps(pb,24,phase.running.online_vcb,CS_STARTUP_MOUNT_BYTES)))
         return CS_M68K_POLICY;
-    cs_m68k_result status=mount_access(report,guard,&event,CS_M68K_GUARD_READ,logical+22,2);
+    cs_m68k_result status=service_access(report,guard,&event,CS_M68K_GUARD_READ,logical+22,2);
     if(status!=CS_M68K_OK)return status;
     report->memory=backend.scalar.read(backend.scalar.context,logical+22,2,CS_GUEST_READ,&drive);
     if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
-    status=mount_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+16,2);
+    status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+16,2);
     if(status!=CS_M68K_OK)return status;
     int16_t code=cs_startup_mount_read(&disk,&phase.running.workspace,&phase.running.volume,
                                        (int16_t)drive,phase.running.online_vcb);
@@ -254,7 +254,7 @@ cs_m68k_result cs_pc286_startup_mount_vol(const cs_trap_frame *before,
         for(unsigned i=0;i<3;++i){
             uint32_t existing;
             uint32_t address=existing_pointers[i];
-            status=mount_access(report,guard,&event,CS_M68K_GUARD_READ,address,4);
+            status=service_access(report,guard,&event,CS_M68K_GUARD_READ,address,4);
             if(status!=CS_M68K_OK)return status;
             report->memory=backend.scalar.read(backend.scalar.context,address,4,CS_GUEST_READ,&existing);
             if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
@@ -262,11 +262,11 @@ cs_m68k_result cs_pc286_startup_mount_vol(const cs_trap_frame *before,
         }
         if(overlaps(vcb,CS_STARTUP_MOUNT_BYTES,pb,24) || live_return(vcb,CS_STARTUP_MOUNT_BYTES,scratch))
             return CS_M68K_POLICY;
-        status=mount_access(report,guard,&event,CS_M68K_GUARD_WRITE,vcb,CS_STARTUP_MOUNT_BYTES);
+        status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,vcb,CS_STARTUP_MOUNT_BYTES);
         if(status!=CS_M68K_OK)return status;
-        status=mount_access(report,guard,&event,CS_M68K_GUARD_WRITE,0x352,14);
+        status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,0x352,14);
         if(status!=CS_M68K_OK)return status;
-        status=mount_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+22,2);
+        status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+22,2);
         if(status!=CS_M68K_OK)return status;
     }
     result_word(before,next,(uint16_t)code);
@@ -274,6 +274,57 @@ cs_m68k_result cs_pc286_startup_mount_vol(const cs_trap_frame *before,
     if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
     if(!code)cs_pc286_publish_mount(pb,vcb,&candidate);
     else cs_pc286_mount_error(pb,code);
+    store_return(scratch,next);
+    return CS_M68K_OK;
+}
+
+/* The 286 map has four stable banks of ordinary RAM and no byte-addressable
+ * replacement ROM. A positive transfer must fit within one physical image,
+ * although either span may cross any of its three internal bank boundaries. */
+static int movable_span(uint32_t logical,uint32_t bytes,uint32_t scratch)
+{
+    uint32_t at=logical&0x1ffffUL;
+    return logical<0x400000UL && bytes<=0x20000UL-at &&
+           !overlaps(at,bytes,0xb00,0x2100) &&
+           !overlaps(at,bytes,scratch-46,46) && !live_return(at,bytes,scratch);
+}
+
+cs_m68k_result cs_pc286_startup_block_move(const cs_trap_frame *before,
+    cs_trap_frame *next,cs_m68k_bus_report *report,uint32_t scratch,const cs_m68k_guard *guard)
+{
+    uint32_t count=before->d[0];
+    uint32_t source=before->a[0],destination=before->a[1];
+    int16_t code=0;
+    cs_m68k_guard_event event;
+    event.word=report->cpu.word;event.before=before;event.proposed=next;
+    if(count&0x80000000UL){
+        code=CS_MM_WRONG_ZONE;count=0;
+    }
+    if(count){
+        if(!movable_span(source,count,scratch) || !movable_span(destination,count,scratch))
+            return CS_M68K_POLICY;
+        cs_m68k_result admitted=service_access(report,guard,&event,CS_M68K_GUARD_READ,source,count);
+        if(admitted!=CS_M68K_OK)return admitted;
+        admitted=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,destination,count);
+        if(admitted!=CS_M68K_OK)return admitted;
+    }
+    result_word(before,next,(uint16_t)code);
+    event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
+    if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
+
+    source&=0x1ffffUL;destination&=0x1ffffUL;
+    if(source!=destination && count){
+        /* Select direction after resolving mirrors. bank_address reselects
+         * the correct 16-bit segment for every source and destination byte. */
+        uint32_t step=1;
+        if(destination>source && destination-source<count){
+            source+=count-1;destination+=count-1;step=UINT32_MAX;
+        }
+        while(count--){
+            *bank_address(destination)=*bank_address(source);
+            source+=step;destination+=step;
+        }
+    }
     store_return(scratch,next);
     return CS_M68K_OK;
 }
@@ -297,13 +348,15 @@ void start(void)
     if(!seed(CS_MAC128K_GLOBALS_BASE,phase.globals,sizeof phase.globals))fail(0xd1);
     if(cs_trap_init(&phase.running.traps,&directory)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x1e,CS_S1_STARTUP_NEW_PTR_TOKEN)!=CS_TRAP_OK ||
-        cs_trap_set(&phase.running.traps,15,CS_S1_STARTUP_MOUNT_VOL_TOKEN)!=CS_TRAP_OK)fail(0xd1);
+        cs_trap_set(&phase.running.traps,15,CS_S1_STARTUP_MOUNT_VOL_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x2e,CS_S1_STARTUP_BLOCK_MOVE_TOKEN)!=CS_TRAP_OK)fail(0xd1);
     cs_startup_heap_init(&phase.running.heap);
     phase.running.online_vcb=0;
     uint8_t *state=(uint8_t *)&phase.running.patches;
     for(unsigned i=0;i<sizeof phase.running.patches;++i)state[i]=0;
     cpu.pc=0x8002;cpu.a[0]=0x8000;cpu.a[7]=0x7800;cpu.sr=0x2700;
     for(;;)
-        if(cs_s1_banked_volume_step(&backend,&phase.running.traps,&cpu,&report,&stack,
-                &guard,&phase.running.patches,cs_pc286_startup_new_ptr,cs_pc286_startup_mount_vol)!=CS_M68K_OK)fail(0xd2);
+        if(cs_s1_banked_disk_step(&backend,&phase.running.traps,&cpu,&report,&stack,&guard,
+                &phase.running.patches,cs_pc286_startup_new_ptr,cs_pc286_startup_mount_vol,
+                cs_pc286_startup_block_move)!=CS_M68K_OK)fail(0xd2);
 }

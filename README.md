@@ -28,8 +28,14 @@ All 50 generated cold boots passed. [Paired synthetic mount milestone](docs/deve
 
 The Mac ROM subsequently mounted the **original System Disk** in all three
 cold boots after startup published the internal drive number. The disk's
-next unsupported call is BlockMove. The installed 286 stops during its
+next unsupported call in that build was BlockMove. The installed 286 stopped during its
 36th guest dispatch. [Original-disk results](docs/development/system-disk-boot-drive-20261122.md).
+
+On November 23 the Mac ROM returned successfully from BlockMove in all
+three original System Disk boots. The disk then reached the ROM's common
+stop before another Line-A call. The installed 286 passed the same authored
+BlockMove callers and still stopped during dispatch 36 on the original disk.
+[BlockMove trial](docs/development/system-disk-block-move-20261123.md).
 
 Published 2026-11-17: [ROM 0.4.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/rom-v0.4.0-alpha.1) and [native 286 PC Preview 0.2.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/pc-v0.2.0-alpha.1).
 The paired experimental interactive-window release includes both targets,

@@ -140,7 +140,7 @@ static cs_m68k_result leave_patch(const cs_m68k_bus_backend *b,const cs_m68k_gua
 static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
     const cs_trap_gateway *gateway,cs_trap_gateway *publish_gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *patch,
-    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount)
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,cs_s1_startup_service_fn move)
 {
     if(!envelope(backend,gateway,frame,report,limits,guard,patch))return CS_M68K_ARGUMENT;
     if(patch!=0 && patch->depth>CS_S1_PATCH_DEPTH)return CS_M68K_ARGUMENT;
@@ -197,6 +197,8 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
         native=newptr;
     if(word==0xa00fu && report->cpu.service.target==CS_S1_STARTUP_MOUNT_VOL_TOKEN)
         native=mount;
+    if(word==0xa02eu && report->cpu.service.target==CS_S1_STARTUP_BLOCK_MOVE_TOKEN)
+        native=move;
     if(word!=0xa146u && word!=0xa046u && !setting && !native){
         report->cpu.service.status=CS_TRAP_UNSUPPORTED_FORMAT;return done(report,CS_M68K_POLICY);
     }
@@ -250,17 +252,17 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
 cs_m68k_result cs_s1_banked_step(const cs_m68k_transfer_backend *backend,
     const cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard)
-{return banked_step(backend,gateway,0,frame,report,limits,guard,0,0,0);}
+{return banked_step(backend,gateway,0,frame,report,limits,guard,0,0,0,0);}
 cs_m68k_result cs_s1_banked_trap_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard)
-{return banked_step(backend,gateway,gateway,frame,report,limits,guard,0,0,0);}
+{return banked_step(backend,gateway,gateway,frame,report,limits,guard,0,0,0,0);}
 cs_m68k_result cs_s1_banked_patch_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state)
 {
     if(state==0)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,0,0);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,0,0,0);
 }
 cs_m68k_result cs_s1_banked_startup_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
@@ -268,7 +270,7 @@ cs_m68k_result cs_s1_banked_startup_step(const cs_m68k_transfer_backend *backend
     cs_s1_startup_newptr_fn newptr)
 {
     if(state==0 || newptr==0)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,0);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,0,0);
 }
 cs_m68k_result cs_s1_banked_volume_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
@@ -276,5 +278,13 @@ cs_m68k_result cs_s1_banked_volume_step(const cs_m68k_transfer_backend *backend,
     cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount)
 {
     if(state==0 || newptr==0 || mount==0)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,0);
+}
+cs_m68k_result cs_s1_banked_disk_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,cs_s1_startup_service_fn move)
+{
+    if(state==0 || newptr==0 || mount==0 || move==0)return CS_M68K_ARGUMENT;
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move);
 }

@@ -119,3 +119,48 @@
     move.l %sp,0x911c
     move.b #0xbc,0x913c
 1:  bra.s 1b
+
+    .section .block_move,"ax"
+    /* The large overlapping copy crosses $8000. Relocate its caller and
+       stack first so the test itself stays above the destination. */
+    lea .Lmove_caller(%pc),%a0
+    movea.l #0x18000,%a1
+    move.l #.Lmove_end-.Lmove_caller,%d0
+    .word 0xa02e
+    jmp 0x18000
+.Lmove_caller:
+    movea.l #0x1fa00,%sp
+    moveq #0x2e,%d0
+    .word 0xa146
+    movea.l %a0,%a2
+    movea.l #0x19212,%a1
+    moveq #5,%d0
+    move.w #0x271f,%sr
+    jsr (%a2)                     /* Read the actual callable ROM, then record it. */
+    move.w %sr,0x19200
+    move.l %d0,0x19202
+    move.l %a0,0x19206
+    move.l %a1,0x1920a
+    move.l %sp,0x1920e
+    move.l #0x11223344,0x3100
+    move.l #0xaabbccdd,0x13100
+    move.b #0xce,0x13108
+    movea.l #0x23100,%a0
+    movea.l #0x3104,%a1
+    move.l #0x10004,%d0
+    move.w #0x270f,%sr
+    jsr (%a2)                     /* 65,540 bytes, backward through RAM aliases. */
+    move.w %sr,0x19218
+    move.l %d0,0x1921a
+    move.l %a0,0x1921e
+    move.l %a1,0x19222
+    move.l 0x3104,0x19226
+    move.l 0x13104,0x1922a
+    move.b 0x13108,0x1922e
+    movea.l #0x19200,%a0
+    movea.l #0x9100,%a1
+    moveq #68,%d0
+    .word 0xa02e
+    move.b #0xbc,0x913c
+1:  bra.s 1b
+.Lmove_end:

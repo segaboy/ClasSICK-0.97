@@ -7,6 +7,13 @@ defines the ROM/installed-286 responsibilities and the four-disk acceptance
 corpus. This receipt retains the earlier selected-System-Disk evidence. Broader
 ROM coverage and other-disk results must not be inferred from those probes.
 
+## November 23 original-disk results
+
+The Mac returned from BlockMove and executed five more instructions in the
+disk's boot sectors than the November 22 build. The installed 286 passed the
+authored BlockMove callers and reached dispatch 36 on the original disk.
+[Cold trials and remaining boot boundaries](system-disk-block-move-20261123.md).
+
 ## November 22 original-disk results
 
 The real disk mounts on the Mac ROM and then requests BlockMove.

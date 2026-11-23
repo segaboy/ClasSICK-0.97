@@ -59,4 +59,12 @@ cs_m68k_result cs_s1_banked_volume_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
     cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount);
+
+/* Native disk-startup entry with BlockMove. Guest RAM replacements are
+ * resolved before any native callback. Existing profiles keep their scope. */
+#define CS_S1_STARTUP_BLOCK_MOVE_TOKEN UINT32_C(0x400008)
+cs_m68k_result cs_s1_banked_disk_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,cs_s1_startup_service_fn move);
 #endif

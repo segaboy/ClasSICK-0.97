@@ -53,6 +53,10 @@ def main():
         subprocess.run([tool["objcopy"], "-j", ".mount_call", "-O", "binary", obj, mount], check=True)
         cases["mount-call"] = mount.read_bytes()
         cases["mount-reserved-pb"] = before_trap + bytes.fromhex("207c00020b10a00f") + after_trap
+    if "block_move_pc" in manifest["mac"]:
+        move = out / "block-move.bin"
+        subprocess.run([tool["objcopy"], "-j", ".block_move", "-O", "binary", obj, move], check=True)
+        cases["block-move"] = move.read_bytes()
     observations = []
     for name, code in cases.items():
         if not 0 < len(code) <= 512:
@@ -65,7 +69,7 @@ def main():
         before = sha(disk)
         machine = [args.emulator, "--machine", "mac128k", "--rom", rom, "--floppy", disk,
                    "--cycles", "16000000", "--timeout-ms", "25000", "--inspect", "0x9100:68"]
-        if name in ("registers", "direct-new-ptr", "mount-call"):
+        if name in ("registers", "direct-new-ptr", "mount-call", "block-move"):
             machine += ["--until", "0x913c:1:0xbc"]
         else:
             machine += ["--until-pc", str(manifest["mac"]["startup_stop_pc"])]
@@ -90,6 +94,14 @@ def main():
         elif name == "mount-call":
             struct.pack_into(">HIHHIHIHHII", expected, 0, 0x2718, 0x8765ffc8, 0xffc8,
                              2, 0x77e8, 0x2718, 0x1234ffc7, 0xffc7, 1, 0x29300, 0x7800)
+            expected[60] = 0xbc
+        elif name == "block-move":
+            address = manifest["mac"]["block_move_pc"]
+            offset = address - 0x400000
+            struct.pack_into(">HIIII", expected, 0, 0x2714, 0, address, 0x19212, 0x1fa00)
+            expected[18:23] = rom.read_bytes()[offset:offset+5]
+            struct.pack_into(">HIIIIIB", expected, 24, 0x2704, 0x10000, 0x23100, 0x3104,
+                             0x11223344, 0xaabbccdd, 0xce)
             expected[60] = 0xbc
         else:
             expected[61] = 0x55

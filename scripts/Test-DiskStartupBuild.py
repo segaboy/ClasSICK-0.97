@@ -154,7 +154,22 @@ def mount_cases(pc, mac, callers):
         yield ColdCase(name, disk, expected, marker_offset=len(expected))
 
 
-def cold_cases(pc, mac, allocation_disks, mount_disks):
+def block_move_cases(pc, mac, disks):
+    token = 0x400008 if pc else mac["block_move_pc"]
+    original = b"\xa5ABCDEFGHIJKLMNO\x5a\x5b"
+    right = original[:4] + original[1:12] + original[15:]
+    left = right[:2] + right[6:13] + right[9:]
+    overlap = (struct.pack(">IH", token, 0x2714) + original + struct.pack(">II", 0x17ff9, 0x37ffc) +
+               right + left + struct.pack(">I", 0x7800))
+    wide = b"\xa5" + bytes((i*13+7) & 255 for i in range(131)) + b"\x5a"
+    lengths = bytes.fromhex("2714 00000000 ff000001 fffffff1 2718 ff12ff91 ff000001 fffffff1 c151")
+    patch = bytes.fromhex("22e1 00003456 f3e4 00000000")
+    for name, expected in (("overlap", overlap), ("wide", wide), ("lengths", lengths), ("patchmove", patch)):
+        yield ColdCase("block-move-"+name, disks[name], expected, marker_offset=len(expected))
+    yield ColdCase("block-move-refusal", disks["refusal"], bytes.fromhex("55667788"), failure_post=0xd2)
+
+
+def cold_cases(pc, mac, allocation_disks, mount_disks, move_disks):
     for name, value in (("first", 0x37), ("alternate", 0x82), ("retry", 0x37)):
         yield ColdCase(name, fixture(value), bytes([value]) + bytes(7), value, 0)
     bad = fixture(0x37)
@@ -178,6 +193,7 @@ def cold_cases(pc, mac, allocation_disks, mount_disks):
     for name, expected in (("allocations", allocations), ("limits", limits), ("patching", patching)):
         yield ColdCase("new-ptr-"+name, allocation_disks[name], expected, marker_offset=len(expected))
     yield from mount_cases(pc, mac, mount_disks)
+    yield from block_move_cases(pc, mac, move_disks)
     for name, instruction in (("uninstalled-os", "a017"), ("toolbox", "a800"), ("reserved-tst", "4a48")):
         yield ColdCase(name, refusal_disk(instruction), bytes(7)+b"\x5a", failure_post=0xd2)
     if pc:
@@ -230,9 +246,12 @@ def verify(args):
     tools, _ = builder.inspect(args.m68k_bin)
     allocation_disks = caller_disks(tools, out, fixture_source, ("allocations", "limits", "patching"))
     mount_disks = caller_disks(tools, out, mount_source, ("mounted", "refused", "wrongdrive", "patchmount", "exhausted"))
+    move_source = builder.ROOT/"tests/startup-block-move.S"
+    move_hash = sha(move_source)
+    move_disks = caller_disks(tools, out, move_source, ("overlap", "wide", "lengths", "patchmove", "refusal"))
     for lane in ("mac128k", "pc286"):
         pc = lane == "pc286"
-        for case in cold_cases(pc, record["mac"], allocation_disks, mount_disks):
+        for case in cold_cases(pc, record["mac"], allocation_disks, mount_disks, move_disks):
             name, logical = case.name, case.disk
             source = out/f"{name}-{lane}.img"
             source.write_bytes(logical.ljust(1228800, b"\0") if pc else logical)
@@ -278,11 +297,12 @@ def verify(args):
             observations.append(dict(case=name, lane=lane, cycles=row["cycles"], pc=row["pc"],
                                      marker=view["bytes"], source_sha256=before))
     if (sha(installed) != record["pc"]["installed_disk_sha256"] or sha(args.emulator) != EMULATOR or
-            sha(fixture_source) != fixture_hash or any(sha(builder.ROOT/p) != h for p,h in mount_inputs.items()) or
+            sha(fixture_source) != fixture_hash or sha(move_source) != move_hash or
+            any(sha(builder.ROOT/p) != h for p,h in mount_inputs.items()) or
             any(sha(bundle/n) != h for n, h in record["artifacts"].items())):
         raise ValueError("tested runtime or emulator changed")
     report = dict(status="generated-controls-pass", runner_sha256=sha(Path(__file__)), fixture_sha256=fixture_hash,
-                  mount_inputs=mount_inputs, manifest_sha256=sha(bundle/"manifest.json"),
+                  mount_inputs=mount_inputs, block_move_fixture_sha256=move_hash, manifest_sha256=sha(bundle/"manifest.json"),
                   installed_sha256=sha(installed), emulator_sha256=EMULATOR, observations=observations)
     (out/"report.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     print(report["status"])

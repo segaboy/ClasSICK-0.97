@@ -29,6 +29,7 @@ extern void cs_mac_new_ptr_clear(void);
 extern void cs_mac_new_ptr_sys(void);
 extern void cs_mac_new_ptr_sys_clear(void);
 extern void cs_mac_mount_vol(void);
+extern void cs_mac_block_move(void);
 /* The assembly entry defines these as absolute guest RAM symbols. */
 extern volatile uint32_t cs_mac_current_zone, cs_mac_application_limit;
 extern volatile int16_t cs_mac_memory_error;
@@ -55,6 +56,7 @@ uint32_t cs_mac_trap_target(uint32_t word)
         return word==0xa146u || word==0xa046u?target:0;
     if(target==phase.traps.config.set_token)return word==0xa047u?target:0;
     if(target==(uint32_t)(uintptr_t)cs_mac_mount_vol)return word==0xa00fu?target:0;
+    if(target==(uint32_t)(uintptr_t)cs_mac_block_move)return word==0xa02eu?target:0;
     return target>=phase.traps.config.ram_begin && target<phase.traps.config.ram_end?target:0;
 }
 
@@ -158,5 +160,6 @@ int cs_mac_load_startup_disk(void)
     cs_mac_vcb_tail = 0;
     return cs_trap_init(&phase.traps,&config)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1e,(uint32_t)(uintptr_t)cs_mac_new_ptr)==CS_TRAP_OK &&
-        cs_trap_set(&phase.traps,0x0f,(uint32_t)(uintptr_t)cs_mac_mount_vol)==CS_TRAP_OK;
+        cs_trap_set(&phase.traps,0x0f,(uint32_t)(uintptr_t)cs_mac_mount_vol)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x2e,(uint32_t)(uintptr_t)cs_mac_block_move)==CS_TRAP_OK;
 }

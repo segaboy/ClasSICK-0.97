@@ -23,6 +23,8 @@ def mac_entries(manifest):
         entries += ("new_ptr_dispatch_pc", "new_ptr_success_pc", "new_ptr_failure_pc")
     if "mount_vol_pc" in manifest["mac"]:
         entries += ("mount_vol_pc", "mount_vol_success_pc", "mount_vol_failure_pc")
+    if "block_move_pc" in manifest["mac"]:
+        entries += ("block_move_pc", "block_move_return_pc", "block_move_error_pc")
     return entries
 
 
@@ -70,7 +72,8 @@ def mac_boundary(exe, manifest, rom, floppy):
     for station, return_key, next_key in (
             ("new_ptr_success_pc", "return_after_allocation", "next_line_a"),
             ("mount_vol_success_pc", "return_after_mount", "line_a_after_mount"),
-            ("mount_vol_failure_pc", "return_after_mount_error", "line_a_after_mount_error")):
+            ("mount_vol_failure_pc", "return_after_mount_error", "line_a_after_mount_error"),
+            ("block_move_return_pc", "return_after_block_move", "line_a_after_block_move")):
         event = linked.get(station)
         if not event or not event["condition_met"]:
             continue
@@ -103,7 +106,7 @@ def native_boundary(exe, manifest, installed, carrier, target):
     dispatch = dict(stop=stop, visits=count, pc=location, cycles=cycles, first_cycle=first, last_cycle=last)
     result = dict(entry=prior.pc_stop(exe, installed, carrier, ["--until-pc", str(pc["start_pc"])]),
                   dispatcher=dispatch, failure=prior.pc_stop(exe, installed, carrier, ["--until-post", "0xd2"]))
-    for service in ("new_ptr", "mount_vol"):
+    for service in ("new_ptr", "mount_vol", "block_move"):
         if service + "_pc" in pc:
             result[service] = prior.pc_stop(exe, installed, carrier, ["--until-pc", str(pc[service + "_pc"])])
     return result
@@ -114,9 +117,9 @@ def observe(exe, manifest, rom, installed, mac_disk, carrier, target):
                 pc=native_boundary(exe, manifest, installed, carrier, target))
 
 
-def mount_sequence(exe, rom, disk, mac, separate):
+def service_sequence(exe, rom, disk, mac, separate, entry, success, returned, next_trap):
     # Use only addresses of public entry points in our own linked ROM.
-    pcs = [mac[key] for key in ("mount_vol_pc", "mount_vol_success_pc", "service_return_pc", "line_a_pc")]
+    pcs = [mac[key] for key in (entry, success, "service_return_pc", "line_a_pc")]
     row = observer.guest(exe, "mac128k", ["--rom", rom, "--floppy", disk, "--until-pc-sequence",
                                          ":".join(map(str, pcs))])
     seq = row.get("pc_sequence", {})
@@ -127,17 +130,24 @@ def mount_sequence(exe, rom, disk, mac, separate):
             any(a >= b for a, b in zip(cycles, cycles[1:])) or
             row.get("status") not in ("condition_met", "cycle_limit", "machine_fault", "halted") or
             (row["status"] == "condition_met") != (count == len(pcs))):
-        raise ValueError("invalid ordered mount observation")
+        raise ValueError("invalid ordered service observation")
     links = separate["linked_entries"]
     expected = []
-    for event in (links["mount_vol_pc"], links["mount_vol_success_pc"],
-                  separate.get("return_after_mount"), separate.get("line_a_after_mount")):
+    for event in (links[entry], links[success], separate.get(returned), separate.get(next_trap)):
         if not event or not event["condition_met"]:
             break
         expected.append(event["cycles"])
     if cycles != expected:
-        raise ValueError("single cold run differs from the independently replayed mount sequence")
+        raise ValueError("single cold run differs from independently replayed service sequence")
     return dict(matched=count, cycles=cycles, stop=row["status"])
+
+
+def record_sequences(exe, rom, disk, mac, trial):
+    for key, entry, success, returned, next_trap in (
+            ("mount_sequence", "mount_vol_pc", "mount_vol_success_pc", "return_after_mount", "line_a_after_mount"),
+            ("block_move_sequence", "block_move_pc", "block_move_return_pc", "return_after_block_move", "line_a_after_block_move")):
+        if entry in mac:
+            trial[key] = service_sequence(exe, rom, disk, mac, trial["mac"], entry, success, returned, next_trap)
 
 
 def run(args):
@@ -163,6 +173,9 @@ def run(args):
         control = bytes.fromhex("7046 a146")
         allocator = "new_ptr_pc" in manifest["mac"]
         mount = "mount_vol_pc" in manifest["mac"]
+        move = "block_move_pc" in manifest["mac"]
+        if move != ("block_move_pc" in manifest["pc"]):
+            raise ValueError("expected paired BlockMove entries")
         if allocator != ("new_ptr_pc" in manifest["pc"]):
             raise ValueError("expected paired allocation entries")
         if mount != ("mount_vol_pc" in manifest["pc"]) or (mount and not allocator):
@@ -180,6 +193,12 @@ def run(args):
             # a negative volume reference before the intentional final stop.
             control += bytes.fromhex("207c 00009800 317c 0001 0016 a00f 6702 4afc "
                                      "4a68 0010 6702 4afc 4a68 0016 6b02 4afc 7046 a146")
+            expect_visits += 10
+        if move:
+            # Shift three bytes one place to the right. A forward-only copy
+            # repeats the first byte and takes the deliberate failure branch.
+            control += bytes.fromhex("207c 00009400 20bc 12345678 227c 00009401 "
+                                     "7003 a02e 6702 4afc 0c90 12123456 6702 4afc 7046 a146")
             expect_visits += 10
         control += bytes.fromhex("4afc")
         fixture[510:510+len(control)] = control
@@ -209,8 +228,12 @@ def run(args):
                       not positive["mac"].get("line_a_after_mount", {}).get("condition_met") or
                       linked["mount_vol_failure_pc"]["condition_met"] or native["mount_vol"]["stop"] != "condition_met"):
             raise ValueError("mount fixture failed to return a mounted volume")
+        if move and (not linked["block_move_pc"]["condition_met"] or
+                     not positive["mac"].get("line_a_after_block_move", {}).get("condition_met") or
+                     linked["block_move_error_pc"]["condition_met"] or native["block_move"]["stop"] != "condition_met"):
+            raise ValueError("BlockMove fixture failed to reach its checked continuation")
         if sequence_exe:
-            positive["mount_sequence"] = mount_sequence(sequence_exe, rom, raw, manifest["mac"], positive["mac"])
+            record_sequences(sequence_exe, rom, raw, manifest["mac"], positive)
         trials = []
         if source:
             carrier.write_bytes(prior.dc42_data(source).ljust(1228800, b"\0"))
@@ -218,7 +241,7 @@ def run(args):
             for _ in range(3):
                 trial = observe(exe, manifest, rom, installed, source, carrier, 128)
                 if sequence_exe:
-                    trial["mount_sequence"] = mount_sequence(sequence_exe, rom, source, manifest["mac"], trial["mac"])
+                    record_sequences(sequence_exe, rom, source, manifest["mac"], trial)
                 trials.append(trial)
         if sequence_exe and sha(sequence_exe) != SEQUENCE_EMULATOR:
             raise ValueError("sequence executable identity changed")

@@ -112,9 +112,15 @@ def build(m68k_bin, tool, assembler, output):
             ("mount_vol_pc", "cs_mac_mount_vol"),
             ("mount_vol_success_pc", "cs_mac_mount_vol_success"),
             ("mount_vol_failure_pc", "cs_mac_mount_vol_failure"),
+            ("block_move_pc", "cs_mac_block_move"),
+            ("block_move_return_pc", "cs_mac_block_move_return"),
+            ("block_move_error_pc", "cs_mac_block_move_error"),
             ("service_return_pc", "cs_mac_startup_service_return"),
             ("line_a_pc", "cs_mac_startup_line_a"),
             ("startup_stop_pc", "cs_mac_startup_stop"))}
+        move_return = service_pcs["block_move_return_pc"] - 0x400000
+        if image[move_return:move_return+2] != bytes.fromhex("4e75"):
+            raise ValueError("expected RTS at the successful Mac BlockMove return")
         if (len(image) != symbols["__rom_end"]-0x400000 or len(image) > 65536 or
             vectors[:2] != (0x4000, symbols["cs_mac_reset"]) or
             any(addr != symbols["cs_mac_startup_line_a" if i == 10 else "cs_mac_startup_stop"]
@@ -138,7 +144,8 @@ def build(m68k_bin, tool, assembler, output):
         text = mapping.read_text()
         entry = re.search(r"Entry point address:\s*([0-9a-fA-F]+)", text)
         native_pcs = {}
-        for field, name in (("startup_step_pc", "cs_s1_banked_volume_step_"),
+        for field, name in (("startup_step_pc", "cs_s1_banked_disk_step_"),
+                            ("block_move_pc", "cs_pc286_startup_block_move_"),
                             ("mount_vol_pc", "cs_pc286_startup_mount_vol_"),
                             ("mount_vol_success_pc", "cs_pc286_publish_mount_"),
                             ("mount_vol_failure_pc", "cs_pc286_mount_error_"),

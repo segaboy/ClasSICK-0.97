@@ -362,8 +362,50 @@ static void mount_routing(void)
     f.gateway.entries[15]=CS_S1_STARTUP_MOUNT_VOL_TOKEN;
     REQUIRE(volume(&f,&state)==CS_M68K_POLICY && mount_calls==1);
 }
+static cs_m68k_result observe_move(const cs_trap_frame *before,cs_trap_frame *next,
+    cs_m68k_bus_report *report,uint32_t scratch,const cs_m68k_guard *guard)
+{
+    REQUIRE(before!=next && guard!=NULL && scratch==before->a[7]-6);
+    REQUIRE(report->cpu.word==0xa02e && report->cpu.service.target==CS_S1_STARTUP_BLOCK_MOVE_TOKEN);
+    next->pc+=2;
+    return CS_M68K_OK;
+}
+static cs_m68k_result disk(fixture *f,cs_s1_patch_state *state)
+{
+    return cs_s1_banked_disk_step(&f->backend,&f->gateway,&f->frame,&f->report,
+        &f->limits,&f->guard,state,observe_newptr,observe_mount,observe_move);
+}
+static void block_move_routing(void)
+{
+    fixture f;saved before;
+    cs_s1_patch_state state={0};
+    init(&f,0xa02e);
+    f.gateway.entries[0x2e]=CS_S1_STARTUP_BLOCK_MOVE_TOKEN;
+    snapshot(&f,&before);
+    REQUIRE(volume(&f,&state)==CS_M68K_POLICY && !f.report.cpu.service_called);
+    unchanged(&f,&before);
+    f.policy.deny=4;
+    REQUIRE(disk(&f,&state)==CS_M68K_POLICY && !f.report.cpu.service_called);
+    unchanged(&f,&before);
+    f.policy.deny=0;
+    REQUIRE(disk(&f,&state)==CS_M68K_OK && f.frame.pc==0x1002 && f.report.cpu.service_called);
+    init(&f,0xa02e);
+    f.gateway.entries[0x2e]=CS_S1_STARTUP_MOUNT_VOL_TOKEN;
+    REQUIRE(disk(&f,&state)==CS_M68K_POLICY && !f.report.cpu.service_called);
+    f.gateway.entries[0x2e]=0x1040;
+    f.ram[0x40]=0x4e;f.ram[0x41]=0x75;
+    REQUIRE(disk(&f,&state)==CS_M68K_OK && f.frame.pc==0x1040 && state.depth==1);
+    uint32_t a0=f.frame.a[0],a1=f.frame.a[1];
+    f.frame.a[0]=0x200;f.frame.a[1]=0x400;
+    REQUIRE(disk(&f,&state)==CS_M68K_OK && state.depth==0 && f.frame.pc==0x1002);
+    REQUIRE(f.frame.a[0]==a0 && f.frame.a[1]==a1);
+    init(&f,0xa22e);
+    f.gateway.entries[0x2e]=CS_S1_STARTUP_BLOCK_MOVE_TOKEN;
+    REQUIRE(disk(&f,&state)==CS_M68K_POLICY && !f.report.cpu.service_called);
+}
 int main(void)
 {
     successes();pure_validation();failures();envelopes();patch_dispatch();newptr_routing();mount_routing();
+    block_move_routing();
     printf("banked SetTrapAddress: %u checks\n",checks);return 0;
 }

@@ -163,6 +163,10 @@ def unhandled_controls(layout):
     yield "newptr-then-read", newptr + bytes.fromhex("a002 60fe"), "PBRead"
     yield "newptr-then-unlisted", newptr + bytes.fromhex("a0fc 60fe"), "unmatched"
     yield "newptr-alone", newptr + bytes.fromhex("60fe 60fe"), no_call
+    # Verify the contents of an overlapping copy before issuing PBRead.
+    moved = bytes.fromhex("207c00009400 20bc01020304 227c00009401 7003 a02e "
+                          "6702 60fe 0c9001010203 6702 60fe")
+    yield "block-move-then-read", moved + bytes.fromhex("a002 60fe"), "PBRead"
     # Reach a different unsupported call only after the real mount has
     # returned the expected status and updated the caller's parameter block.
     mount = bytes.fromhex("207c00009800 317c00010016 a00f")

@@ -256,6 +256,118 @@ cs_mac_mount_vol_failure:
     move.w (%sp)+,%sr
     tst.w %d0
     rts
+
+    /* D0 has a validated positive count. D2/D3 delimit this invocation's
+       physical stack. Canonicalize both RAM operands before choosing the
+       copy direction so that different logical aliases still overlap. */
+    .macro check_move_ram pointer
+    move.l \pointer,%d1
+    cmpi.l #0x400000,%d1
+    bcc.w cs_mac_startup_stop
+    andi.l #0x1ffff,%d1
+    movea.l %d1,\pointer
+    add.l %d0,%d1
+    cmpi.l #0x20000,%d1
+    bhi.w cs_mac_startup_stop
+    cmpa.l #__mount_stack_top,\pointer
+    bcc.s .Lmove_private_ok\@
+    cmpi.l #0xb00,%d1
+    bhi.w cs_mac_startup_stop
+.Lmove_private_ok\@:
+    cmpa.l %d3,\pointer
+    bcc.s .Lmove_stack_ok\@
+    cmp.l %d2,%d1
+    bhi.w cs_mac_startup_stop
+.Lmove_stack_ok\@:
+    .endm
+
+    /* D1 is the remaining byte count. Use long transfers only when both
+       operands are even, then copy the final zero to three bytes. */
+    .macro copy_move_bytes source,dest
+    move.l %a0,%d2
+    move.l %a1,%d3
+    or.l %d2,%d3
+    btst #0,%d3
+    bne.s .Lmove_bytes\@
+    move.l %d1,%d2
+    lsr.l #2,%d2
+    beq.s .Lmove_bytes\@
+.Lmove_longs\@:
+    move.l \source,\dest
+    subq.l #1,%d2
+    bne.s .Lmove_longs\@
+    andi.l #3,%d1
+    beq.s .Lmove_done
+.Lmove_bytes\@:
+    move.b \source,\dest
+    subq.l #1,%d1
+    bne.s .Lmove_bytes\@
+    .endm
+
+    .global cs_mac_block_move
+cs_mac_block_move:
+    move.w %sr,-(%sp)
+    movem.l %d1-%d3/%a0-%a1,-(%sp)
+    tst.l %d0
+    beq.w .Lmove_done
+    bmi.w .Lmove_negative
+    cmpi.l #0x20000,%d0
+    bhi.w cs_mac_startup_stop
+    move.l %sp,%d2
+    cmpi.l #0x400000,%d2
+    bcc.w cs_mac_startup_stop
+    andi.l #0x1ffff,%d2
+    move.l %d2,%d3
+    addi.l #26,%d3              /* Caller top for a direct JSR. */
+    cmpi.l #.Lrestore_a0,22(%sp)
+    bne.s .Lmove_frame
+    addi.l #26,%d3              /* Vector 10 frame and saved dispatch registers. */
+.Lmove_frame:
+    cmpi.l #0x20000,%d3
+    bhi.w cs_mac_startup_stop
+    check_move_ram %a1
+    cmpa.l #0x400000,%a0
+    bcs.s .Lmove_ram_source
+    cmpa.l #0x410000,%a0
+    bcc.w cs_mac_startup_stop
+    move.l %a0,%d1
+    add.l %d0,%d1
+    cmpi.l #0x410000,%d1
+    bhi.w cs_mac_startup_stop
+    bra.s .Lmove_forward
+.Lmove_ram_source:
+    check_move_ram %a0
+    cmpa.l %a0,%a1
+    beq.s .Lmove_done
+    bcs.s .Lmove_forward
+    move.l %a1,%d1
+    sub.l %a0,%d1
+    cmp.l %d0,%d1
+    bcc.s .Lmove_forward
+    adda.l %d0,%a0
+    adda.l %d0,%a1
+    move.l %d0,%d1
+    copy_move_bytes -(%a0),-(%a1)
+    bra.s .Lmove_done
+.Lmove_forward:
+    move.l %d0,%d1
+    copy_move_bytes (%a0)+,(%a1)+
+.Lmove_done:
+    movem.l (%sp)+,%d1-%d3/%a0-%a1
+    move.w (%sp)+,%ccr
+    .global cs_mac_block_move_success
+cs_mac_block_move_success:
+    clr.w %d0
+    .global cs_mac_block_move_return
+cs_mac_block_move_return:
+    rts
+.Lmove_negative:
+    movem.l (%sp)+,%d1-%d3/%a0-%a1
+    move.w (%sp)+,%ccr
+    .global cs_mac_block_move_error
+cs_mac_block_move_error:
+    move.w #-111,%d0
+    rts
     .section .mount_stack,"aw",@nobits
     .space 1024
     .section .note.GNU-stack,"",@progbits
