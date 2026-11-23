@@ -20,5 +20,14 @@ int main(void)
     if (!cs_mac128k_seed_startup_globals(ram+0x100, 0x728) ||
         memcmp(ram, expected, sizeof ram))
         return 2;
+    if (cs_mac128k_seed_floppy_startup_globals(NULL, 0x728) ||
+        cs_mac128k_seed_floppy_startup_globals(ram+0x100, 0x727) ||
+        memcmp(ram, expected, sizeof ram))
+        return 3;
+    expected[0x210] = 0;
+    expected[0x211] = 1;
+    if (!cs_mac128k_seed_floppy_startup_globals(ram+0x100, 0x728) ||
+        memcmp(ram, expected, sizeof ram))
+        return 4;
     return 0;
 }

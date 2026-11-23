@@ -23,6 +23,17 @@ int cs_mac128k_seed_startup_globals(volatile uint8_t *page100, size_t bytes)
     return 1;
 }
 
+int cs_mac128k_seed_floppy_startup_globals(volatile uint8_t *page100, size_t bytes)
+{
+    if (!cs_mac128k_seed_startup_globals(page100, bytes))
+        return 0;
+    /* BootDrive is a guest-order word. BIOS drive 0 is Macintosh drive 1. */
+    const unsigned offset = 0x0210u - CS_MAC128K_GLOBALS_BASE;
+    page100[offset] = 0;
+    page100[offset + 1] = 1;
+    return 1;
+}
+
 void cs_startup_heap_globals(volatile uint8_t *page100)
 {
     store_pointer(page100, 0x0114u, CS_STARTUP_HEAP_END); /* HeapEnd */

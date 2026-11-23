@@ -7,6 +7,11 @@ defines the ROM/installed-286 responsibilities and the four-disk acceptance
 corpus. This receipt retains the earlier selected-System-Disk evidence. Broader
 ROM coverage and other-disk results must not be inferred from those probes.
 
+## November 22 original-disk results
+
+The real disk mounts on the Mac ROM and then requests BlockMove.
+The installed 286 reaches its 36th dispatch. [Cold trials](system-disk-boot-drive-20261122.md).
+
 ## November 21 disk-startup results
 
 The Mac completed 906 instructions in the supplied disk's boot sectors after

@@ -12,4 +12,7 @@
  * window in one native segment. The four pointer values use guest byte order.
  * A null or short window is refused before the first write. */
 int cs_mac128k_seed_startup_globals(volatile uint8_t *page100, size_t bytes);
+/* Startup from the internal Macintosh floppy (drive 1). Publish its drive
+ * number after successfully reading the boot blocks and before guest entry. */
+int cs_mac128k_seed_floppy_startup_globals(volatile uint8_t *page100, size_t bytes);
 #endif

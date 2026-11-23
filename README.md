@@ -26,6 +26,11 @@ On November 22, the Mac ROM and freshly installed 286 both mounted an
 authored MFS floppy and returned its volume metadata to the same 68k caller.
 All 50 generated cold boots passed. [Paired synthetic mount milestone](docs/development/mount-vol-20261122.md).
 
+The Mac ROM subsequently mounted the **original System Disk** in all three
+cold boots after startup published the internal drive number. The disk's
+next unsupported call is BlockMove. The installed 286 stops during its
+36th guest dispatch. [Original-disk results](docs/development/system-disk-boot-drive-20261122.md).
+
 Published 2026-11-17: [ROM 0.4.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/rom-v0.4.0-alpha.1) and [native 286 PC Preview 0.2.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/pc-v0.2.0-alpha.1).
 The paired experimental interactive-window release includes both targets,
 corresponding source, checksums, screenshots, GIF and video. All 16 public

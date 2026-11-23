@@ -142,7 +142,7 @@ int cs_mac_load_startup_disk(void)
 
     if (!cs_mac_startup_floppy_bind(&floppy, &disk) ||
         cs_mac_boot_header_read(&disk, &phase.load.sectors, &phase.load.header) != CS_MAC_BOOT_OK ||
-        !cs_mac128k_seed_startup_globals(globals, CS_MAC128K_GLOBALS_BYTES))
+        !cs_mac128k_seed_floppy_startup_globals(globals, CS_MAC128K_GLOBALS_BYTES))
         return 0;
 
     for (unsigned i = 0; i < sizeof phase.load.sectors.area; ++i)

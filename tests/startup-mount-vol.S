@@ -10,7 +10,7 @@
 
     .macro mount drive
     move.w #0x3456,16(%a0)
-    move.w #\drive,22(%a0)
+    move.w \drive,22(%a0)
     move.l #0x12345678,%d0
     .word 0xa00f
     move.l %d0,(%a4)+
@@ -33,8 +33,8 @@
     move.l %a0,(%a4)+
     movea.l #0x9300,%a0
     move.l #0xe13380aa,0x2800      /* Bottom of the Mac native service stack. */
-    mount 1
-    mount 1                        /* Repeat with the original drive input. */
+    mount 0x0210.w                 /* Read the startup drive from low memory. */
+    mount #1                        /* Repeat with the original drive input. */
     move.l 0x352,(%a4)+            /* Default VCB, then queue head and tail. */
     movea.l 0x358,%a2
     move.l %a2,(%a4)+
@@ -60,7 +60,7 @@
 
     .section .refused,"ax"
     begin
-    mount 1
+    mount #1
     move.l 0x352,(%a4)+
     move.l 0x358,(%a4)+
     move.l 0x35c,(%a4)+
@@ -68,9 +68,9 @@
 
     .section .wrongdrive,"ax"
     begin
-    mount 0
-    mount 2
-    mount 1                        /* A failed attempt must leave drive 1 usable. */
+    mount #0
+    mount #2
+    mount #1                        /* A failed attempt must leave drive 1 usable. */
     finish
 
     .section .patchmount,"ax"
@@ -81,12 +81,12 @@
     lea .Lreplacement(%pc),%a0
     .word 0xa047
     movea.l #0x9300,%a0
-    mount 1
+    mount #1
     moveq #15,%d0
     movea.l %a2,%a0
     .word 0xa047
     movea.l #0x9300,%a0
-    mount 1
+    mount #1
     finish
 .Lreplacement:
     move.w #0x5511,16(%a0)
@@ -99,7 +99,7 @@
     .word 0xa51e
     move.l %a0,(%a4)+
     movea.l #0x9300,%a0
-    mount 1
+    mount #1
     move.l 0x352,(%a4)+
     move.l 0x358,(%a4)+
     move.l 0x35c,(%a4)+

@@ -292,7 +292,7 @@ void start(void)
     /* Release the boot-header workspace. The separate real floppy remains
      * bound for subsequent File Manager calls. */
     for(unsigned i=0;i<sizeof phase.globals;++i)phase.globals[i]=0;
-    if(!cs_mac128k_seed_startup_globals(phase.globals,sizeof phase.globals))fail(0xd1);
+    if(!cs_mac128k_seed_floppy_startup_globals(phase.globals,sizeof phase.globals))fail(0xd1);
     cs_startup_heap_globals(phase.globals);
     if(!seed(CS_MAC128K_GLOBALS_BASE,phase.globals,sizeof phase.globals))fail(0xd1);
     if(cs_trap_init(&phase.running.traps,&directory)!=CS_TRAP_OK ||

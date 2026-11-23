@@ -23,8 +23,8 @@ EMU_SHA = "a00fb8b507d79b0f0b88026c2e9cd613a6a7bd78c3aae10858bb5735e4f6db98"
 DISK_SHA = "1e03b75a05bbf441ae4e1808f70e38ffe0a07e3cc3298de151c0d2775552c647"
 
 
-def inputs():
-    pending = list(product.MAC) + [ASSEMBLY]
+def inputs(assembly=ASSEMBLY):
+    pending = list(product.MAC) + [assembly]
     files = {product.LINKER_SCRIPT, "scripts/Build-DiskStartup.py", "scripts/Build-PC286PreviewMedia.py",
              "scripts/Test-MfsVolumeMedia.py",
              "scripts/m68k_windows_toolchain.py", "scripts/pc286_loader.py", "scripts/pc286_hard_disk_loader.py",
@@ -50,7 +50,7 @@ def catalog():
     return dict(zip(keys, names))
 
 
-def build(bin_dir, out, unhandled_only=False):
+def link_diagnostic(bin_dir, out, assembly, wrap):
     native, identity = inspect(bin_dir)
     if {k: v["sha256"] for k, v in identity["tools"].items()} != product.M68K_SHA:
         raise ValueError("compiler identity differs")
@@ -65,33 +65,36 @@ def build(bin_dir, out, unhandled_only=False):
             return subprocess.check_output(list(map(str, args)), cwd=work, env=environment, timeout=60,
                 text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         elf, raw = work/"labels.elf", work/"labels.bin"
-        wrap = (["-DCS_DIAG_UNHANDLED", "-Wl,--wrap=cs_mac_trap_target"] if unhandled_only else
-                ["-Wl,--wrap=cs_mac_load_startup_disk"])
         run(native["gcc"], "-mcpu=68000", "-std=c99", "-Os", "-Wall", "-Wextra", "-Werror",
             "-ffreestanding", "-fno-builtin", "-nostdlib", "-Wl,--build-id=none",
             *wrap, "-Wl,-T,"+str(ROOT/product.LINKER_SCRIPT),
-            *(ROOT/s for s in product.MAC+[ASSEMBLY]), "-o", elf)
+            *(ROOT/s for s in product.MAC+[assembly]), "-o", elf)
         if run(native["nm"], "-u", elf).strip():
             raise ValueError("unresolved diagnostic imports")
         symbols = {s: int(v, 16) for v, s in re.findall(r"^([0-9a-f]+)\s+\w\s+(\S+)$",
                                                           run(native["nm"], "-n", elf), re.M)}
         run(native["objcopy"], "-O", "binary", elf, raw)
-        image = raw.read_bytes()
-        names = [*catalog().values(), "unmatched"]
-        terminals = {name: symbols["cs_diag_"+name] for name in names}
-        gateway = symbols["cs_diag_gateway"]
-        if (len(set([*terminals.values(), gateway])) != len(names)+1 or
-                len(image) != symbols["__rom_end"]-0x400000 or len(image) > 65536 or
-                any(pc & 1 or not 0x400104 <= pc < symbols["__rom_code_end"]
-                    for pc in [gateway, *terminals.values()]) or
-                any(image[pc-0x400000:pc-0x400000+2] != b"\x60\xfe" for pc in terminals.values()) or
-                struct.unpack_from(">I", image, 40)[0] != symbols["cs_mac_startup_line_a"]):
-            raise ValueError("diagnostic layout or terminal identities differ")
-        (out/ROM).write_bytes(image.ljust(65536, b"\xff"))
-        layout = {"gateway": gateway, "terminals": terminals, "rom_sha256": sha(out/ROM), "used_bytes": len(image)}
-        if unhandled_only:
-            layout["wrapped_lookup"] = symbols["__wrap_cs_mac_trap_target"]
-        return layout
+        return raw.read_bytes(), symbols
+
+
+def build(bin_dir, out, unhandled_only=False):
+    wrap = (["-DCS_DIAG_UNHANDLED", "-Wl,--wrap=cs_mac_trap_target"] if unhandled_only else
+            ["-Wl,--wrap=cs_mac_load_startup_disk"])
+    image, symbols = link_diagnostic(bin_dir, out, ASSEMBLY, wrap)
+    names = [*catalog().values(), "unmatched"]
+    terminals = {name: symbols["cs_diag_"+name] for name in names}
+    gateway = symbols["cs_diag_gateway"]
+    if (len(set([*terminals.values(), gateway])) != len(names)+1 or
+            len(image) != symbols["__rom_end"]-0x400000 or len(image) > 65536 or
+            any(pc & 1 or not 0x400104 <= pc < symbols["__rom_code_end"] for pc in [gateway, *terminals.values()]) or
+            any(image[pc-0x400000:pc-0x400000+2] != b"\x60\xfe" for pc in terminals.values()) or
+            struct.unpack_from(">I", image, 40)[0] != symbols["cs_mac_startup_line_a"]):
+        raise ValueError("diagnostic layout or terminal identities differ")
+    (out/ROM).write_bytes(image.ljust(65536, b"\xff"))
+    layout = {"gateway": gateway, "terminals": terminals, "rom_sha256": sha(out/ROM), "used_bytes": len(image)}
+    if unhandled_only:
+        layout["wrapped_lookup"] = symbols["__wrap_cs_mac_trap_target"]
+    return layout
 
 
 def bounded(exe, rom, disk, condition=(), allow_guest_stop=False):
