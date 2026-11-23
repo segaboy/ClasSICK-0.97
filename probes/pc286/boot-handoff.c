@@ -9,6 +9,45 @@ enum { LOAD_REFUSED = 1, SETUP_FAILED, STEP_REFUSED, OUTSIDE, BOUNDARY_POPPED, B
 /* These five words contain only loader status, aggregate steps and logical PCs.
  * Opcode, report operands and private guest backing are never export ranges. */
 volatile uint32_t cs_handoff_summary[5];
+/* Independent byte outside the original report. Only an actual unsupported
+ * instruction sets one of these broad diagnostic categories. */
+volatile uint8_t cs_handoff_refusal_group;
+enum { ARITHMETIC_LOGIC=1, DATA_TRANSFER, BIT_OR_SHIFT, CONTROL_OR_STATE, OTHER,
+       WORD_MULTIPLY, WORD_DIVIDE, EXTENDED_OR_DECIMAL, COMPARE_MEMORY, IMMEDIATE_ALU, QUICK_ALU };
+
+static uint8_t refusal_group(uint16_t word)
+{
+    unsigned line=word>>12;
+    if(line==0){
+        if((word&0xffbfu)==0x003cu || (word&0xffbfu)==0x023cu ||
+                (word&0xffbfu)==0x0a3cu)return CONTROL_OR_STATE;
+        if((word&0xf138u)==0x0108u)return DATA_TRANSFER; /* peripheral move */
+        return (word&0x0100u) || (word>>8)==8u ? BIT_OR_SHIFT : IMMEDIATE_ALU;
+    }
+    if(line==1 || line==2 || line==3 || (word&0xf100u)==0x7000u)
+        return DATA_TRANSFER;
+    if(line==4){
+        if((word&0xff00u)==0x4e00u || (word&0xf1c0u)==0x4180u ||
+                (word&0xffc0u)==0x40c0u || (word&0xffc0u)==0x44c0u ||
+                (word&0xffc0u)==0x46c0u)return CONTROL_OR_STATE;
+        if((word&0xf1c0u)==0x41c0u || (word&0xffc0u)==0x4840u ||
+                ((word&0xfb80u)==0x4880u && (word&0x38u)>=0x10u))return DATA_TRANSFER;
+        return OTHER;
+    }
+    if(line==6 || (line==5 && (word&0x00c0u)==0x00c0u))return CONTROL_OR_STATE;
+    if(line==5)return QUICK_ALU;
+    if(line==14)return BIT_OR_SHIFT;
+    if((word&0xf1f8u)==0xc140u || (word&0xf1f8u)==0xc148u ||
+            (word&0xf1f8u)==0xc188u)return DATA_TRANSFER; /* register exchange */
+    if((word&0xf0c0u)==0xc0c0u)return WORD_MULTIPLY;
+    if((word&0xf0c0u)==0x80c0u)return WORD_DIVIDE;
+    if((word&0x00c0u)!=0x00c0u && (word&0xf138u)==0xb108u)return COMPARE_MEMORY;
+    if(((word&0x00c0u)!=0x00c0u && ((word&0xf130u)==0x9100u || (word&0xf130u)==0xd100u)) ||
+            (word&0xf1f0u)==0x8100u || (word&0xf1f0u)==0xc100u)return EXTENDED_OR_DECIMAL;
+    if(line==8 || line==9 || line==11 || line==12 || line==13)
+        return ARITHMETIC_LOGIC;
+    return OTHER;
+}
 static cs_mac_boot_image image;
 static cs_mac_boot_workspace workspace;
 static cs_pc286_floppy provider;
@@ -91,6 +130,7 @@ static unsigned execute(void)
         cs_m68k_result r = cs_m68k_bus_step_transfer(&backend, &frame, &detail, &stack, &guard);
         if (r != CS_M68K_OK) {
             cs_handoff_summary[4] = (uint32_t)r;
+            if(r==CS_M68K_OPCODE)cs_handoff_refusal_group=refusal_group(detail.cpu.word);
             return STEP_REFUSED;
         }
         cs_handoff_summary[1] = steps + 1u;

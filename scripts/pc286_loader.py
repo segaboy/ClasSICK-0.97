@@ -11,12 +11,16 @@ SECTOR=512
 TRACKS=((14,0x0002,0x0000,0),(15,0x0001,0x0100,14*SECTOR),
         (15,0x0101,0x0000,29*SECTOR),(15,0x0101,0x0100,44*SECTOR))
 MAX_PAYLOAD=59*SECTOR
+# A 59-sector installed program also needs a boot sector and four sectors
+# for the installer itself. The fifth floppy track supplies that staging room.
+INSTALLER_MAX_STAGE=MAX_PAYLOAD+5*SECTOR
 FLOPPY_BYTES=1228800
 
-def floppy(payload,entry,*,bss_end=None,poison_bss=False,poison_stack=None,verify_payload=False):
+def floppy(payload,entry,*,bss_end=None,poison_bss=False,poison_stack=None,verify_payload=False,installer_stage=False):
     if not isinstance(payload,bytes):raise TypeError('payload must be bytes')
     sectors=(len(payload)+SECTOR-1)//SECTOR
-    if not 1<=len(payload)<=MAX_PAYLOAD or not 0<=entry<len(payload):
+    limit=INSTALLER_MAX_STAGE if installer_stage else MAX_PAYLOAD
+    if not 1<=len(payload)<=limit or not 0<=entry<len(payload):
         raise ValueError('payload or entry outside diagnostic loader bounds')
     if bss_end is not None and (not isinstance(bss_end,int) or not len(payload)<=bss_end<=0xf000):
         raise ValueError('BSS end outside diagnostic near-data bounds')
@@ -30,7 +34,8 @@ def floppy(payload,entry,*,bss_end=None,poison_bss=False,poison_stack=None,verif
         code+=bytes.fromhex('fc bf')+struct.pack('<H',len(payload))+b'\xb9'+struct.pack('<H',bss_end-len(payload))
         code+=bytes.fromhex('b0a5 f3aa')
     remaining=sectors;branches=[]
-    for capacity,cx,dx,bx in TRACKS:
+    tracks=TRACKS+((5,0x0201,0x0000,MAX_PAYLOAD),) if sectors>59 else TRACKS
+    for capacity,cx,dx,bx in tracks:
         count=min(remaining,capacity)
         if not count:break
         code+=b'\xbb'+struct.pack('<H',bx)+b'\xb8'+bytes((count,2))

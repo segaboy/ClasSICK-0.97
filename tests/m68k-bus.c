@@ -361,10 +361,40 @@ static void register_alu_and_bits(void)
     REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==0x1234ff80u && x.frame.sr==0x2718);
     word(x.code+2,0x48c1);REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==0xffffff80u && x.frame.sr==0x2718);
     word(x.code+4,0x4841);REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==0xff80ffffu && x.frame.sr==0x2718);
-    const uint16_t excluded[]={0x0108,0x083c,0x087a,0xc0c0,0x80c0,0xd100,0x9108,0xb108,0xc140,0x8100,0xc008};
+    const uint16_t excluded[]={0x0108,0x083c,0x087a,0xc0c8,0x80c0,0xd100,0x9108,0xb108,0xc140,0x8100,0xc008};
     for(unsigned i=0;i<sizeof excluded/sizeof excluded[0];++i){
         setup(&x);word(x.code,excluded[i]);unchanged_failure(&x,CS_M68K_OPCODE);
     }
+}
+
+static void word_multiply(void)
+{
+    fixture x;
+    const struct {uint16_t op,a,b;uint32_t product;uint16_t nz;} cases[]={
+        {0xc2c0,0xffff,0xffff,UINT32_C(0xfffe0001),8}, /* MULU D0,D1 */
+        {0xc3c0,0xffff,0xffff,1,0},                  /* MULS D0,D1 */
+        {0xc3c0,0x8000,0xffff,0x8000,0},
+        {0xc3c0,0x8000,1,UINT32_C(0xffff8000),8},
+        {0xc3c0,0x8000,0x8000,UINT32_C(0x40000000),0},
+        {0xc2c0,0xffff,0,0,4}
+    };
+    for(unsigned i=0;i<sizeof cases/sizeof cases[0];++i){
+        setup(&x);word(x.code,cases[i].op);
+        x.frame.d[0]=0xbabe0000UL|cases[i].a;x.frame.d[1]=0xf00d0000UL|cases[i].b;
+        x.frame.sr=(uint16_t)(0x270fu|((i&1u)?0:16u));
+        uint16_t previous=x.frame.sr;
+        REQUIRE(step(&x)==CS_M68K_OK && x.frame.pc==0x401002 && x.frame.d[1]==cases[i].product);
+        REQUIRE(x.frame.sr==((previous&0xfff0u)|cases[i].nz) && x.frame.d[0]==(0xbabe0000UL|cases[i].a));
+    }
+    setup(&x);word(x.code,0xc2d8);word(x.data,3);x.frame.d[1]=7; /* MULU (A0)+,D1 */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==21 && x.frame.a[0]==0x1802);
+    setup(&x);word(x.code,0xc3d8);x.frame.a[0]++;
+    unchanged_failure(&x,CS_M68K_ADDRESS);
+    setup(&x);word(x.code,0xc2fa);word(x.code+2,4);word(x.code+6,0xfffe); /* MULU 4(PC),D1 */
+    x.frame.d[1]=2;
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==0x1fffc && x.frame.pc==0x401004);
+    setup(&x);word(x.code,0xc3fc);word(x.code+2,0xfffe);x.frame.d[1]=2; /* MULS #-2,D1 */
+    REQUIRE(step(&x)==CS_M68K_OK && x.frame.d[1]==UINT32_C(0xfffffffc) && x.frame.pc==0x401004);
 }
 static void shift_unary_status(void)
 {
@@ -406,6 +436,7 @@ static void shift_unary_status(void)
 static void operands(void)
 {
     register_alu_and_bits();
+    word_multiply();
     shift_unary_status();
     quick_and_unary();
     immediate_alu();

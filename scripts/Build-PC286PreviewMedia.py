@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from pc286_loader import floppy,MAX_PAYLOAD
+from pc286_loader import floppy,MAX_PAYLOAD,INSTALLER_MAX_STAGE
 from pc286_hard_disk_loader import crc16,DISK_BYTES
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -21,8 +21,8 @@ SCRATCH=0x7000
 def installer_layout(prefix_bytes):
     """Keep the released layout for small images. Larger images use the
     free space between the installer code and the BIOS track buffer."""
-    for blob, scratch in ((BLOB, SCRATCH), (2048, MAX_PAYLOAD)):
-        if blob + prefix_bytes <= min(scratch, MAX_PAYLOAD):
+    for blob, scratch in ((BLOB, SCRATCH), (2048, MAX_PAYLOAD), (2048, INSTALLER_MAX_STAGE)):
+        if blob + prefix_bytes <= scratch:
             return blob, scratch
     raise ValueError('installer staging would overlap scratch or exceed floppy loader')
 
@@ -89,7 +89,7 @@ def build_install_media(payload,entry,bss_end,assembler,linker,out):
     stage=installer+bytes(blob-len(installer))+prefix
     (out/'hard-disk.img').write_bytes(prefix+bytes(DISK_BYTES-len(prefix)))
     (out/'installer-stage.bin').write_bytes(stage)
-    (out/'install-floppy.img').write_bytes(floppy(stage,0,verify_payload=True))
+    (out/'install-floppy.img').write_bytes(floppy(stage,0,verify_payload=True,installer_stage=True))
     sources=('platform/pc286/preview-boot.asm','platform/pc286/preview-install.asm',
              'scripts/Build-PC286PreviewMedia.py','scripts/pc286_loader.py','scripts/pc286_hard_disk_loader.py',
              'scripts/pc286-toolchain-lock.json')

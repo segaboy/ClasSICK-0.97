@@ -246,6 +246,34 @@ static cs_m68k_result quick_or_unary(transaction *t,uint16_t word)
     }
     return store_alu_operand(t,mode,reg,width,at,value);
 }
+/* Watcom emits a freestanding 32-bit library call for the widening C
+ * expression. Both native 286 instructions already return all 32 bits. */
+#if defined(__WATCOMC__) && defined(__I86__)
+static uint32_t unsigned_word_product(uint16_t lhs,uint16_t rhs);
+#pragma aux unsigned_word_product = "mul bx" parm [ax] [bx] value [dx ax] modify exact [ax dx];
+static uint32_t signed_word_product(uint16_t lhs,uint16_t rhs);
+#pragma aux signed_word_product = "imul bx" parm [ax] [bx] value [dx ax] modify exact [ax dx];
+#elif defined(__m68k__) && defined(__GNUC__)
+/* The freestanding 68000 probe also links at -O0, where the compiler lowers
+ * a 32-bit C product to libgcc. The base CPU has these exact word products. */
+static uint32_t unsigned_word_product(uint16_t lhs,uint16_t rhs)
+{
+    uint32_t result=lhs;
+    __asm__("mulu.w %1,%0" : "+d"(result) : "d"(rhs) : "cc");
+    return result;
+}
+static uint32_t signed_word_product(uint16_t lhs,uint16_t rhs)
+{
+    uint32_t result=lhs;
+    __asm__("muls.w %1,%0" : "+d"(result) : "d"(rhs) : "cc");
+    return result;
+}
+#else
+static uint32_t unsigned_word_product(uint16_t lhs,uint16_t rhs)
+{return (uint32_t)lhs*rhs;}
+static uint32_t signed_word_product(uint16_t lhs,uint16_t rhs)
+{return (uint32_t)((int32_t)(int16_t)lhs*(int16_t)rhs);}
+#endif
 static cs_m68k_result register_alu(transaction *t,uint16_t word)
 {
     unsigned family=word>>12,dn=(word>>9)&7u,opmode=(word>>6)&7u;
@@ -261,7 +289,18 @@ static cs_m68k_result register_alu(transaction *t,uint16_t word)
     uint32_t left,right,at=0,value;
     cs_m68k_result status;
     if(size==3){
-        if(op==IMM_AND || op==IMM_OR)return CS_M68K_OPCODE;
+        if(op==IMM_AND){
+            /* Original MULU.W and MULS.W use only the low input words. */
+            if(mode==1)return CS_M68K_OPCODE;
+            status=source(t,mode,reg,2,&right);
+            if(status!=CS_M68K_OK)return status;
+            uint16_t lhs=(uint16_t)t->frame.d[dn],rhs=(uint16_t)right;
+            value=opmode==7?signed_word_product(lhs,rhs):unsigned_word_product(lhs,rhs);
+            t->frame.d[dn]=value;
+            flags(&t->frame,value,4);
+            return CS_M68K_OK;
+        }
+        if(op==IMM_OR)return CS_M68K_OPCODE;
         unsigned width=opmode==3?2u:4u;
         status=source(t,mode,reg,width,&right);
         if(status!=CS_M68K_OK)return status;

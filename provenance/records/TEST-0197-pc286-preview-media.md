@@ -9,3 +9,7 @@ clamping, cursor clipping/restoration and three repeated-make content presses.
 It does not claim startup-held, GUI-host or human qualification.
 Commands, artifacts, identities, earlier rejected runs and media presentation
 are in the [canonical receipt](../../docs/development/paired-preview-readiness-20261116.md).
+
+The November 23 [capacity and failure trials](../../docs/development/system-disk-dispatch-20261123.md)
+check the 59-sector native payload, whole installed disk, final staged byte
+and fifth-track BIOS read.

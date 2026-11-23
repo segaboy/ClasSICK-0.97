@@ -30,6 +30,14 @@ an accidental-corruption check, not authentication. BootHush's modeled BIOS
 and the original diagnostic font are explicit dependencies of observation.
 The native payload embeds no external runtime-library module.
 
+The largest supported native payload occupies 59 sectors. When installer
+code, fixed-disk boot sector and payload together exceed four floppy
+tracks, read at most five sectors from cylinder 2, head 0 into the end
+of the staging area. The maximum stage ends immediately before offset
+$8000, where the separate 17-sector disk verification buffer begins.
+Keep the four-track layout for all previously fitting images. See the
+[capacity and failure trials](../development/system-disk-dispatch-20261123.md).
+
 Qualification: cancellation, full-disk occupied refusal, staged/payload
 corruption, permanent/transient reads and writes, boot-sector-last ordering,
 whole installed-image equality, installed boot, and same native shared-window

@@ -18,3 +18,8 @@ Register observations included the preserved source and destination, stack,
 high D0 word and X both set and clear. The guest finished at model cycle
 5,457,138. Report `C:/Repos/.task-temp/mac-startup-traps-blockmove-20261123-a/report.json`,
 SHA-256 `7449b106ab19e0f1ab9757aada2ca6bfb711b681e5f9b1ec01a7ec46ffdfa08a`.
+
+The [subsequent original-disk trial](../../docs/development/system-disk-dispatch-20261123.md)
+followed the Mac past the trap return to address zero and classified the
+exception at the common ROM stop. The installed 286 also resumed guest
+dispatch after BlockMove.

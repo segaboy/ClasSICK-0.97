@@ -8,7 +8,7 @@ store contracts of SPEC-0142. ADD/SUB/CMP accept word and long address-register
 sources. ADDA, SUBA and CMPA sign-extend word sources before 32-bit operation.
 Only CMPA affects flags; like CMP it preserves X. Memory destinations use one
 effective-address calculation for the read and write. Exclude encodings for
-the separate extend, decimal, exchange and multiply/divide families.
+the separate extend, decimal, exchange and divide families.
 
 For BTST, BCHG, BCLR and BSET, the bit index comes from an extension word
 or data register. Use modulo 32 for a data-register target and modulo eight
@@ -35,6 +35,15 @@ use their specified width and register counts modulo 64 or immediate counts
 1–8. Memory forms use one shift of a word. ASL accumulates sign changes into
 V. For count zero preserve X and clear C, except ROX copies X into C. Ordinary
 rotate preserves X for all counts. Reject later bit-field encodings.
+
+The original MULU.W and MULS.W accept a 16-bit data operand and the low
+word of the destination data register. Interpret both inputs as unsigned
+for MULU or both as signed for MULS. Replace the entire destination register
+with the 32-bit product. N and Z reflect that product, C and V clear and
+X survives. Data-register direct, memory, PC-relative and immediate word
+sources use the existing operand reader. Address-register direct is excluded.
+Refused operand reads preserve the frame and any pending address increment.
+The later processors' long multiply forms are outside this contract.
 
 The source is Motorola's published *M68000 Family Programmer’s Reference
 Manual* (SRC-0097, 1992), chapter 4, entries for the named instructions

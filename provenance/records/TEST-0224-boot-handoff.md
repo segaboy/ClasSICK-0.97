@@ -12,3 +12,8 @@ register dump, trace, graphic, or transformed container enters the public suite.
 
 See [bounded startup transfer](../../docs/development/boot-handoff-20261119.md)
 for the latest exact executable, outcomes, observation limits and source history.
+
+Eleven authored refusal callers distinguish the instruction categories.
+Successful handoffs, address failures and loader refusals must leave the
+category clear. Another authored caller checks signed and unsigned full-width
+products on both targets. [November 23 trials](../../docs/development/word-multiply-20261123.md).

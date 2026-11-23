@@ -24,6 +24,11 @@ MAC = original.MAC[:-1] + ["personality/system1/startup-globals.c", "probes/mac1
 PIN = "a00fb8b507d79b0f0b88026c2e9cd613a6a7bd78c3aae10858bb5735e4f6db98"
 SELECTED = "1e03b75a05bbf441ae4e1808f70e38ffe0a07e3cc3298de151c0d2775552c647"
 
+REFUSAL_GROUPS = {1: "arithmetic-logic", 2: "data-transfer", 3: "bit-or-shift",
+                  4: "control-flow-or-processor-state", 5: "other-or-unassigned",
+                  6: "word-multiply", 7: "word-divide", 8: "extended-or-decimal-arithmetic",
+                  9: "compare-memory", 10: "immediate-logic-or-arithmetic", 11: "quick-arithmetic"}
+
 
 def alias_fixture():
     disk = original.fixture(0)
@@ -87,6 +92,21 @@ def guest(exe, lane, options, cycles=16000000):
     return row
 
 
+def report_layout(text, payload_bytes):
+    bss = re.search(r"^_BSS\s+BSS\s+DGROUP\s+([\da-f]+)\s+([\da-f]+)", text, re.I | re.M)
+    if not bss or ".lib" in text.lower():
+        raise ValueError("unexpected native link")
+    base, length = (int(value, 16) for value in bss.groups())
+    end = base + length
+    summary = original.symbol(r"^\s*([\da-fA-F]+)[+*]?\s+_cs_handoff_summary\s*$", text)
+    group = original.symbol(r"^\s*([\da-fA-F]+)[+*]?\s+_cs_handoff_refusal_group\s*$", text)
+    if not payload_bytes <= base <= summary <= end - 20 or end > 0x10000:
+        raise ValueError("native report outside own linked BSS")
+    if not base <= group < end or summary <= group < summary + 20:
+        raise ValueError("refusal-group byte outside own distinct linked BSS")
+    return end, 0x10000 + summary, 0x10000 + group
+
+
 def build(args, out):
     before = dependencies()
     tool = args.tool_root.resolve(strict=True)
@@ -130,16 +150,10 @@ def build(args, out):
     compile_tool([tool/"binnt64/wlink.exe", "format", "raw", "bin", "option", "start=start_",
                   "option", "nodefaultlibs", "option", "map=" + str(mapping), "name", pcbin, "file", ",".join(objects)])
     text = mapping.read_text()
-    bss = re.search(r"^_BSS\s+BSS\s+DGROUP\s+([\da-f]+)\s+([\da-f]+)", text, re.I | re.M)
     entry = original.symbol(r"Entry point address:\s*([\da-fA-F]+)", text)
-    report = original.symbol(r"^\s*([\da-fA-F]+)[+*]?\s+_cs_handoff_summary\s*$", text)
-    if not bss or ".lib" in text.lower():
-        raise ValueError("unexpected native link")
-    bss_base, bss_length = (int(v, 16) for v in bss.groups())
-    if not len(pcbin.read_bytes()) <= bss_base <= report <= bss_base + bss_length - 20:
-        raise ValueError("native report outside own linked BSS")
+    bss_end, report, group = report_layout(text, pcbin.stat().st_size)
     installer = import_module("Build-PC286PreviewMedia").build_install_media(pcbin.read_bytes(), entry,
-        bss_base+bss_length, args.assembler, tool/"binnt64/wlink.exe", out/"installer")
+        bss_end, args.assembler, tool/"binnt64/wlink.exe", out/"installer")
     blank, installed = out/"blank.img", out/"installed.img"
     blank.write_bytes(bytes(DISK_BYTES))
     blank_hash = sha(blank)
@@ -155,12 +169,14 @@ def build(args, out):
         raise ValueError("install or build inputs changed")
     return dict(source_sha256=before, emulator_sha256=PIN, m68k=identity, build_commands=commands,
                 pc_payload_sha256=sha(pcbin), installed_sha256=sha(installed), rom_sha256=sha(rom),
-                installer=installer, mac_diag=diag, mac_aline=[aline, after_aline], pc_summary=0x10000+report)
+                installer=installer, mac_diag=diag, mac_aline=[aline, after_aline], pc_summary=report,
+                pc_refusal_group=group, pc_map_sha256=sha(mapping))
 
 
-def pc_summary(exe, installed, carrier, address, fault=False, generated=False):
+def pc_summary(exe, installed, carrier, manifest, fault=False, generated=False):
+    address, group_address = manifest["pc_summary"], manifest["pc_refusal_group"]
     args = ["--boot-drive", "hard-disk", "--hard-disk", installed, "--floppy", carrier,
-            "--until-post", "0xbd", "--inspect", f"{address}:20"]
+            "--until-post", "0xbd", "--inspect", f"{address}:20", "--inspect", f"{group_address}:1"]
     if fault:
         args.extend(["--fail-floppy-read", "0:0:2"])
     if generated:
@@ -173,18 +189,30 @@ def pc_summary(exe, installed, carrier, address, fault=False, generated=False):
         fault_data = row.get("floppy_read_failure", {})
         if [fault_data.get(k) for k in ("cylinder", "head", "sector", "injected")] != [0, 0, 2, 1]:
             raise ValueError("missing PC second-sector injection")
+    ranges = row.get("memory_ranges", [])
+    if len(ranges) != (3 if generated else 2):
+        raise ValueError("unexpected diagnostic ranges")
+    obs, group = ranges[:2]
+    if group.get("address") != group_address or not re.fullmatch(r"[0-9a-fA-F]{2}", group.get("bytes", "")):
+        raise ValueError("wrong native refusal-group range")
     if generated:
-        obs, adjacent = row["memory_ranges"]
+        adjacent = ranges[2]
         if adjacent["address"] != 0x38400 or bytes.fromhex(adjacent["bytes"]) != bytes(16):
             raise ValueError("guest bytes after startup blocks changed")
-    else:
-        obs = row.get("memory", {})
     if obs.get("address") != address or len(obs.get("bytes", "")) != 40:
         raise ValueError("wrong native diagnostic range")
     state, steps, pc, first, failure = struct.unpack("<5I", bytes.fromhex(obs["bytes"]))
     if state not in range(1, 8) or steps > 256 or max(pc, first) > 0xffffff or failure > 6:
         raise ValueError("invalid numeric diagnostic")
-    return dict(stop=state, completed_steps=steps, pc=pc, first_successor=first, cpu_status=failure)
+    summary = dict(stop=state, completed_steps=steps, pc=pc, first_successor=first, cpu_status=failure)
+    group_id = int(group["bytes"], 16)
+    if state == 3 and failure == 4:
+        if group_id not in REFUSAL_GROUPS:
+            raise ValueError("opcode refusal missing a qualified group")
+        summary["refusal_group"] = REFUSAL_GROUPS[group_id]
+    elif group_id != 0 or failure == 4:
+        raise ValueError("refusal-group and terminal status disagree")
+    return summary
 
 
 def mac_summary(exe, rom, floppy, condition):
@@ -227,7 +255,7 @@ def trial(exe, built, manifest, scratch, logical, name, count, mac_floppy=None, 
     before = [sha(p) for p in media]
     if before[2:] != [manifest["rom_sha256"], manifest["installed_sha256"]]:
         raise ValueError("prepared ROM or installed disk changed")
-    pc = pc_summary(exe, built/"installed.img", carrier, manifest["pc_summary"], fault, generated=name!="selected")
+    pc = pc_summary(exe, built/"installed.img", carrier, manifest, fault, generated=name!="selected")
     if name in ("bad-header", "failed-read"):
         mac = mac_summary(exe, built/"mac.rom", mac_floppy, ["--until", f"{manifest['mac_diag']}:4:0xd0"]
                           + (["--mac-floppy-bad-checksum", "0:1"] if fault else []))
@@ -332,8 +360,12 @@ def main():
             raise ValueError("private trial requires the identified external System Disk")
         record = json.loads((built/"report.json").read_text())
         if (record.get("status") != "generated-controls-pass" or record["source_sha256"] != dependencies() or
-                record["emulator_sha256"] != PIN):
+                record["emulator_sha256"] != PIN or sha(built/"pc.map") != record["pc_map_sha256"] or
+                set(record["refusal_group_controls"]) != set(REFUSAL_GROUPS.values())):
             raise ValueError("prior generated qualification differs")
+        _, summary, group = report_layout((built/"pc.map").read_text(), (built/"pc.bin").stat().st_size)
+        if (summary, group) != (record["pc_summary"], record["pc_refusal_group"]):
+            raise ValueError("qualified native report addresses differ")
         logical = import_module("Test-MfsVolumeMedia").dc42_data(disk)
         with TemporaryDirectory(dir=out) as temp:
             rows = [trial(args.emulator, built, record, Path(temp), logical, "selected", 32, disk)
@@ -378,6 +410,37 @@ def main():
                 or checked["mac_bounded"]["pc"] != 0x7ffe or checked["mac_bounded"]["returned"] != 24):
             raise ValueError("register arithmetic and bit control did not return on both targets")
         report["trials"].append(checked)
+        # The disk caller verifies both 32-bit products before reaching RTS.
+        # Its unsigned and signed inputs also have unrelated high halves.
+        multiply = bytearray(authored)
+        program = bytes.fromhex("203c 5a5affff 72ff c0c1 6a22 6520 691e 0c80 fffe0001 6616 "
+                                "203c 55aa8000 72fd c1c1 6b0a 0c80 00018000 6602 4e75 60fe")
+        multiply[510:510+len(program)] = program
+        checked = trial(args.emulator, out, report, out, multiply, "word-products", 16)
+        if (checked["pc"] != dict(stop=5, completed_steps=16, pc=0x7ffe, first_successor=0x81fe, cpu_status=0)
+                or not checked["mac_bounded"]["condition_met"] or checked["mac_bounded"]["pc"] != 0x7ffe
+                or checked["mac_bounded"]["returned"] != 16):
+            raise ValueError("signed and unsigned word products failed to return on both targets")
+        report["trials"].append(checked)
+        # Each authored caller reaches a known refused word after its entry
+        # branch. The groups are independent of the selected disk.
+        report["refusal_group_controls"] = []
+        controls = ((0x8048, "arithmetic-logic"), (0x1048, "data-transfer"),
+                    (0xe8d0, "bit-or-shift"), (0x4e76, "control-flow-or-processor-state"),
+                    (0xffff, "other-or-unassigned"), (0xc0c8, "word-multiply"),
+                    (0x80c8, "word-divide"), (0xd100, "extended-or-decimal-arithmetic"),
+                    (0xb108, "compare-memory"), (0x06c0, "immediate-logic-or-arithmetic"),
+                    (0x5208, "quick-arithmetic"))
+        for word, group in controls:
+            fixture = bytearray(authored)
+            struct.pack_into(">H", fixture, 510, word)
+            carrier = out/(group+"-transport.img")
+            carrier.write_bytes(fixture + bytes(1600*512))
+            result = pc_summary(args.emulator, out/"installed.img", carrier, report, generated=True)
+            if result != dict(stop=3, completed_steps=1, pc=0x81fe, first_successor=0x81fe,
+                              cpu_status=4, refusal_group=group):
+                raise ValueError("generated refusal group mismatch: " + group)
+            report["refusal_group_controls"].append(group)
         report["status"] = "generated-controls-pass"
     if sha(args.emulator) != PIN:
         raise ValueError("emulator changed during run")

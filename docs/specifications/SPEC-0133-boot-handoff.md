@@ -29,3 +29,14 @@ instruction data, stack, framebuffer or disk contents may be exported by
 the harness. PC/status counts are diagnostic observations only. Original
 generated return, invalid-header, and second-sector fault controls precede
 any authorized read-only selected trial. All transport copies are external.
+
+On the installed 286, a separate one-byte native output describes a refused
+instruction family only when the transfer-aware interpreter returns its
+unsupported-instruction status. The runner validates the diagnostic's own
+linked addresses, reads its terminal state and the category in one stopped
+boot, and reports only a name from the finite list. A successful step,
+boundary, address failure or loader refusal leaves the byte clear. The
+categories group the original 68000 instruction formats in Motorola's
+published reference manual, chapter 4 and table 8-2. A category can include
+an invalid encoding in that group. It identifies neither operand nor variant.
+All category labels require individual authored controls before a selected run.

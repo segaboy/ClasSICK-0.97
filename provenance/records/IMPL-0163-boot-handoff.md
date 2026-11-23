@@ -13,3 +13,8 @@ See [bounded startup transfer](../../docs/development/boot-handoff-20261119.md)
 for register, RAM, dispatch and machine limitations and the exact evidence.
 Project-authored GPL-3.0-or-later code, authored with published interfaces,
 existing project services and original fixtures.
+
+The 286 diagnostic now exports one allowlisted category after an
+unsupported-instruction result. Its original five status fields retain
+their meaning. The runner checks both BSS addresses against the qualified
+link map and reads them at the same terminal. [Qualification](../../docs/development/word-multiply-20261123.md).

@@ -180,6 +180,12 @@ def cold_cases(pc, mac, allocation_disks, mount_disks, move_disks):
     yield ColdCase("get-trap", fixture(0x54, True), struct.pack(">II", 0x54000000, get), 0x54, 0)
     yield ColdCase("patched-trap", patched_fixture(), bytes.fromhex("4353503100008300"))
     yield ColdCase("immediate", immediate_disk(), bytes.fromhex("0000000611200005"))
+    # Both word multiplies replace the full destination. Give the register
+    # unrelated high words and leave both products for an independent readback.
+    multiply = bytes.fromhex("203c 1234ffff c0fc ffff 23c0 00009100 "
+                             "203c 43218000 c1fc 0002 23c0 00009104 "
+                             "13fc 00ac 00009108 60fe")
+    yield ColdCase("word-multiply", program_disk(multiply), bytes.fromhex("fffe0001 ffff0000"))
     yield ColdCase("quick-unary", quick_disk(), bytes.fromhex("fffffe008000fff8"))
     # Compare the caller's actual pointers, guest writes and preserved register
     # results. The completion marker follows the last result in each disk.

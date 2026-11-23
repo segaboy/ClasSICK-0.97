@@ -106,7 +106,7 @@ def native_boundary(exe, manifest, installed, carrier, target):
     dispatch = dict(stop=stop, visits=count, pc=location, cycles=cycles, first_cycle=first, last_cycle=last)
     result = dict(entry=prior.pc_stop(exe, installed, carrier, ["--until-pc", str(pc["start_pc"])]),
                   dispatcher=dispatch, failure=prior.pc_stop(exe, installed, carrier, ["--until-post", "0xd2"]))
-    for service in ("new_ptr", "mount_vol", "block_move"):
+    for service in ("new_ptr", "mount_vol", "mount_vol_success", "mount_vol_failure", "block_move"):
         if service + "_pc" in pc:
             result[service] = prior.pc_stop(exe, installed, carrier, ["--until-pc", str(pc[service + "_pc"])])
     return result
@@ -150,11 +150,33 @@ def record_sequences(exe, rom, disk, mac, trial):
             trial[key] = service_sequence(exe, rom, disk, mac, trial["mac"], entry, success, returned, next_trap)
 
 
+def native_service_sequence(exe, installed, carrier, pc, separate):
+    services = ("new_ptr", "mount_vol", "mount_vol_success", "block_move")
+    addresses = [pc[name + "_pc"] for name in services] + [pc["startup_step_pc"]]
+    row = observer.guest(exe, "pc286", ["--boot-drive", "hard-disk", "--hard-disk", installed,
+                         "--floppy", carrier, "--until-pc-sequence", ":".join(map(str, addresses))], 250000000)
+    trace = row["pc_sequence"]
+    cycles = trace["cycles"]
+    if (trace["addresses"] != addresses or type(trace["count"]) != int or not isinstance(cycles, list)
+            or trace["count"] != len(cycles) or len(cycles) > len(addresses)
+            or any(type(c) != int or not 0 <= c <= 250000016 for c in cycles)
+            or any(a >= b for a, b in zip(cycles, cycles[1:]))
+            or row["status"] not in ("condition_met", "cycle_limit", "halted", "machine_fault")
+            or (row["status"] == "condition_met") != (len(cycles) == len(addresses))):
+        raise ValueError("invalid native service sequence")
+    for name, cycle in zip(services, cycles):
+        if separate[name]["stop"] != "condition_met" or separate[name]["cycles"] != cycle:
+            raise ValueError("native callback differs from the independent cold replay")
+    return dict(matched=len(cycles), cycles=cycles, stop=row["status"])
+
+
 def run(args):
     exe, qualified = [p.resolve(strict=True) for p in (args.emulator, args.qualification)]
     source = args.disk.resolve(strict=True) if args.disk else None
     manifest = check_inputs(exe, qualified, args.qualification_sha256, source)
     sequence_exe = args.sequence_emulator.resolve(strict=True) if args.sequence_emulator else None
+    if not 1 <= args.selected_dispatch_limit <= 65535:
+        raise ValueError("selected dispatcher visit limit must fit in the range 1 through 65535")
     if sequence_exe and (sha(sequence_exe) != SEQUENCE_EMULATOR or "mount_vol_pc" not in manifest["mac"]):
         raise ValueError("expected qualified sequence executable and mount-capable ROM")
     out = args.output.resolve()
@@ -234,14 +256,20 @@ def run(args):
             raise ValueError("BlockMove fixture failed to reach its checked continuation")
         if sequence_exe:
             record_sequences(sequence_exe, rom, raw, manifest["mac"], positive)
+            if move:
+                positive["native_service_sequence"] = native_service_sequence(sequence_exe, installed, carrier, manifest["pc"], native)
+                if positive["native_service_sequence"]["matched"] != 5 or native["mount_vol_failure"]["stop"] == "condition_met":
+                    raise ValueError("authored caller did not resume after the native BlockMove")
         trials = []
         if source:
             carrier.write_bytes(prior.dc42_data(source).ljust(1228800, b"\0"))
             transport_id = sha(carrier)
             for _ in range(3):
-                trial = observe(exe, manifest, rom, installed, source, carrier, 128)
+                trial = observe(exe, manifest, rom, installed, source, carrier, args.selected_dispatch_limit)
                 if sequence_exe:
                     record_sequences(sequence_exe, rom, source, manifest["mac"], trial)
+                    if move:
+                        trial["native_service_sequence"] = native_service_sequence(sequence_exe, installed, carrier, manifest["pc"], trial["pc"])
                 trials.append(trial)
         if sequence_exe and sha(sequence_exe) != SEQUENCE_EMULATOR:
             raise ValueError("sequence executable identity changed")
@@ -257,6 +285,7 @@ def run(args):
         report["sequence_emulator_sha256"] = SEQUENCE_EMULATOR
     if source:
         report["selected_sha256"] = observer.SELECTED
+        report["selected_dispatch_limit"] = args.selected_dispatch_limit
     if mount:
         report["observation_scripts"]["Test-MfsVolumeMedia.py"] = sha(Path(import_module("Test-MfsVolumeMedia").__file__))
     (out / "report.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
@@ -272,4 +301,6 @@ if __name__ == "__main__":
     mode.add_argument("--generated-only", action="store_true", help="run just the authored control on both targets")
     parser.add_argument("--qualification-sha256", required=True)
     parser.add_argument("--sequence-emulator", type=Path)
+    parser.add_argument("--selected-dispatch-limit", type=int, default=128,
+                        help="stop counting at this many native dispatcher visits on the selected disk")
     run(parser.parse_args())

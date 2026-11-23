@@ -78,7 +78,7 @@ def main():
         if sha(saved)!=sha(source):raise ValueError('occupied disk changed')
     # Reject damaged staged data even with a recomputed outer floppy checksum.
     stage=bytearray((media/'installer-stage.bin').read_bytes());stage[m['constants']['BLOB_OFFSET']+512]^=1
-    corrupt=out/'corrupt-stage-floppy.img';corrupt.write_bytes(floppy(bytes(stage),0,verify_payload=True))
+    corrupt=out/'corrupt-stage-floppy.img';corrupt.write_bytes(floppy(bytes(stage),0,verify_payload=True,installer_stage=True))
     saved=out/'corrupt-stage-result.img'
     run('staged-crc',['--floppy',corrupt,'--hard-disk',blank,'--disk-out',saved],0xe2,keys)
     if sha(saved)!=blank_sha:raise ValueError('bad staged CRC wrote disk')

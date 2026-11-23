@@ -37,6 +37,12 @@ stop before another Line-A call. The installed 286 passed the same authored
 BlockMove callers and still stopped during dispatch 36 on the original disk.
 [BlockMove trial](docs/development/system-disk-block-move-20261123.md).
 
+The next 286 build reached dispatch 999 on that disk after adding signed
+and unsigned 68000 word multiplication. It mounted the original disk,
+resumed guest execution after BlockMove, and later stopped at guest PC
+$000144. On the Mac, execution reached address zero and then entered
+the Line-F exception handler. [Original-disk trials on both targets](docs/development/system-disk-dispatch-20261123.md).
+
 Published 2026-11-17: [ROM 0.4.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/rom-v0.4.0-alpha.1) and [native 286 PC Preview 0.2.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/pc-v0.2.0-alpha.1).
 The paired experimental interactive-window release includes both targets,
 corresponding source, checksums, screenshots, GIF and video. All 16 public

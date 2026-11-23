@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-from pc286_loader import floppy, MAX_PAYLOAD
+from pc286_loader import floppy, INSTALLER_MAX_STAGE, MAX_PAYLOAD
 
 
 def sha(data):
@@ -87,7 +87,28 @@ def main():
         assert actual==([payload[offset-1],0] if offset else [0])
         assert sha(image.read_bytes())==image_sha
         failures.append({'chs':chs,'command':cmd,'result':response})
-    report={'status':'pass','emulator_sha256':sha(exe.read_bytes()),'cases':reports,
+    # The installer stages its own prefix before the 59-sector fixed-disk
+    # payload. Its fifth floppy read is included in the boot-time checksum.
+    stage=bytes(payload)+bytes((i%251 for i in range(INSTALLER_MAX_STAGE-MAX_PAYLOAD)))
+    stage_image=floppy(stage,0,verify_payload=True,installer_stage=True)
+    stage_cases={}
+    for name,options,expected in (('full',[],0xa5),('checksum',[],0xed),
+                                   ('read',['--fail-floppy-read','2:0:1'],0xee)):
+        data=bytearray(stage_image)
+        if name=='checksum':data[512+len(stage)-1]^=1
+        path=root/('installer-stage-'+name+'.img');path.write_bytes(data)
+        cmd=[str(exe),'--machine','pc286','--floppy',str(path),'--cycles','8000000',
+             '--timeout-ms','20000','--until-post',hex(expected),*options]
+        result=subprocess.run(cmd,capture_output=True,text=True,timeout=25,check=True)
+        response=json.loads(result.stdout)
+        assert response['status']=='condition_met' and response['post']==expected
+        stage_cases[name]={'post':expected,'floppy_sha256':sha(data)}
+    try:
+        floppy(stage+b'\0',0,verify_payload=True,installer_stage=True)
+        raise AssertionError('oversized installer stage accepted')
+    except ValueError:
+        pass
+    report={'status':'pass','emulator_sha256':sha(exe.read_bytes()),'cases':reports,'installer_stage':stage_cases,
             'source_sha256':{p.name:sha(p.read_bytes()) for p in
                              (Path(__file__),Path(__file__).with_name('pc286_loader.py'))},
             'short_read_control':{'floppy_sha256':sha(mutant),'command':short_cmd,'result':short_response},

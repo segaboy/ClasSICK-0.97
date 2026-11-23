@@ -9,6 +9,11 @@ ROM coverage and other-disk results must not be inferred from those probes.
 
 ## November 23 original-disk results
 
+The installed 286 now gets through the disk's BlockMove and reaches 999
+guest dispatches. On the Mac, BootHush identified the path from BlockMove's
+return through address zero to the Line-F exception.
+[Word-multiply build and cold trials](system-disk-dispatch-20261123.md).
+
 The Mac returned from BlockMove and executed five more instructions in the
 disk's boot sectors than the November 22 build. The installed 286 passed the
 authored BlockMove callers and reached dispatch 36 on the original disk.
