@@ -7,6 +7,15 @@ defines the ROM/installed-286 responsibilities and the four-disk acceptance
 corpus. This receipt retains the earlier selected-System-Disk evidence. Broader
 ROM coverage and other-disk results must not be inferred from those probes.
 
+## November 24 original-disk results
+
+The 68k ROM and the installed 286 both copied the disk's System filename
+to `SysResName`, read the screen-size vector, and called address zero. On
+the Mac, changing just the vector redirected the call to each supplied target.
+With a returning test routine the disk next requested `HideCursor`. The
+original screen routine's return convention and the first System-file open
+remain to be established. [Evidence and authored test floppy](system-disk-screen-vector-20261124.md).
+
 ## November 23 original-disk results
 
 The installed 286 now gets through the disk's BlockMove and reaches 999

@@ -23,12 +23,14 @@ EMU_SHA = "a00fb8b507d79b0f0b88026c2e9cd613a6a7bd78c3aae10858bb5735e4f6db98"
 DISK_SHA = "1e03b75a05bbf441ae4e1808f70e38ffe0a07e3cc3298de151c0d2775552c647"
 
 
-def inputs(assembly=ASSEMBLY):
+def inputs(assembly=ASSEMBLY, screen_callback=None):
     pending = list(product.MAC) + [assembly]
     files = {product.LINKER_SCRIPT, "scripts/Build-DiskStartup.py", "scripts/Build-PC286PreviewMedia.py",
              "scripts/Test-MfsVolumeMedia.py",
              "scripts/m68k_windows_toolchain.py", "scripts/pc286_loader.py", "scripts/pc286_hard_disk_loader.py",
              Path(__file__).relative_to(ROOT).as_posix()}
+    if screen_callback:
+        files.add("scripts/Test-MacScreenSizeCandidates.py")
     while pending:
         name = pending.pop()
         if name in files:
@@ -77,7 +79,7 @@ def link_diagnostic(bin_dir, out, assembly, wrap):
         return raw.read_bytes(), symbols
 
 
-def build(bin_dir, out, unhandled_only=False):
+def build(bin_dir, out, unhandled_only=False, screen_callback=None):
     wrap = (["-DCS_DIAG_UNHANDLED", "-Wl,--wrap=cs_mac_trap_target"] if unhandled_only else
             ["-Wl,--wrap=cs_mac_load_startup_disk"])
     image, symbols = link_diagnostic(bin_dir, out, ASSEMBLY, wrap)
@@ -90,10 +92,15 @@ def build(bin_dir, out, unhandled_only=False):
             any(image[pc-0x400000:pc-0x400000+2] != b"\x60\xfe" for pc in terminals.values()) or
             struct.unpack_from(">I", image, 40)[0] != symbols["cs_mac_startup_line_a"]):
         raise ValueError("diagnostic layout or terminal identities differ")
-    (out/ROM).write_bytes(image.ljust(65536, b"\xff"))
+    padded = image.ljust(65536, b"\xff")
+    if screen_callback:
+        padded, _ = import_module("Test-MacScreenSizeCandidates").diagnostic(padded, screen_callback)
+    (out/ROM).write_bytes(padded)
     layout = {"gateway": gateway, "terminals": terminals, "rom_sha256": sha(out/ROM), "used_bytes": len(image)}
     if unhandled_only:
         layout["wrapped_lookup"] = symbols["__wrap_cs_mac_trap_target"]
+    if screen_callback:
+        layout["screen_callback"] = screen_callback
     return layout
 
 
@@ -157,6 +164,14 @@ def controls(layout):
 
 def unhandled_controls(layout):
     no_call = "no-unhandled-service-observed"
+    if "screen_callback" in layout:
+        # Require the selected callback result before entering either genuine
+        # Toolbox trap. If the callee failed this comparison, spin instead.
+        expected = 0x01560200 if layout["screen_callback"] == "d0-point" else 7
+        invoke = bytes.fromhex("7007 20780810 4e90 0c80") + struct.pack(">I", expected) + bytes.fromhex("6702 60fe")
+        yield "screen-then-hide", invoke + bytes.fromhex("a852 60fe"), "HideCursor"
+        yield "screen-then-show", invoke + bytes.fromhex("a853 60fe"), "ShowCursor"
+        yield "screen-no-trap", invoke + bytes.fromhex("60fe"), no_call
     # D0=8 and A0=0. Require a returned nonnull pointer, then
     # write/read it before reaching PBRead. Failure loops short of the call.
     newptr = bytes.fromhex("7008 207c00000000 a11e 2208 670c 10bc005a 0c10005a 6602")
@@ -202,14 +217,17 @@ def run(args):
     out = args.output.resolve()
     if sha(exe) != EMU_SHA or out == ROOT or ROOT in out.parents or out.exists():
         raise ValueError("expected the qualified emulator and a new external output directory")
-    before = inputs()
+    screen = args.screen_callback
+    before = inputs(screen_callback=screen)
     unhandled = args.unhandled_only
+    if screen and not unhandled:
+        raise ValueError("a screen callback requires the unhandled-service observer")
     mode = "unhandled-only" if unhandled else "first-service"
     fixture_cases = unhandled_controls if unhandled else controls
     if args.mode == "qualify":
         out.mkdir(parents=True)
-        layout = build(args.m68k_bin.resolve(strict=True), out/"a", unhandled)
-        if build(args.m68k_bin.resolve(strict=True), out/"b", unhandled) != layout:
+        layout = build(args.m68k_bin.resolve(strict=True), out/"a", unhandled, screen)
+        if build(args.m68k_bin.resolve(strict=True), out/"b", unhandled, screen) != layout:
             raise ValueError("diagnostic twins differ")
         checks = {}
         with TemporaryDirectory(dir=out) as tmp:
@@ -231,6 +249,8 @@ def run(args):
         if generated.get("observation_mode") != mode:
             raise ValueError("generated qualification uses a different observation mode")
         layout = generated["layout"]
+        if layout.get("screen_callback") != screen:
+            raise ValueError("qualification uses a different screen callback")
         rom = package/"a"/ROM
         disk = args.disk.resolve(strict=True)
         if (generated["status"] != "generated-controls-pass" or generated["inputs"] != before or
@@ -247,7 +267,7 @@ def run(args):
             raise ValueError("cold observations or selected disk identity differ")
         report = {"status":"bounded-observation", "observation_mode":mode, "selected_sha256":DISK_SHA, "rom_sha256":layout["rom_sha256"],
                   "qualification_sha256":args.qualification_sha256, "emulator_sha256":EMU_SHA, "handlers":labels}
-    if inputs() != before or sha(exe) != EMU_SHA:
+    if inputs(screen_callback=screen) != before or sha(exe) != EMU_SHA:
         raise ValueError("sources or emulator changed during the trial")
     write_json(out/"report.json", report)
     print(report["status"], report.get("handlers", []))
@@ -265,6 +285,8 @@ if __name__ == "__main__":
     for sub in (q, t):
         sub.add_argument("--unhandled-only", action="store_true",
                          help="observe only service lookups declined by the native Line-A dispatcher")
+        sub.add_argument("--screen-callback", choices=("preserve", "d0-point"),
+                         help="install an experimental returning JScrnSize callback in the diagnostic ROM")
         sub.add_argument("--emulator", required=True, type=Path)
         sub.add_argument("--output", required=True, type=Path)
     run(parser.parse_args())

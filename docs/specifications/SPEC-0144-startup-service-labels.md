@@ -54,3 +54,9 @@ later report its own error without producing a classification.
 Mode-specific generated controls and the selected trial must bind the same
 mode, executable twins, source identities and emulator. Qualify the default
 first-call mode separately. [Unhandled service trial](../development/startup-unhandled-service-20261121.md).
+
+An optional `--screen-callback` on the unhandled-service observer installs
+a disposable routine at the startup screen-size vector. The qualification
+binds the routine's identity and checks both cursor traps and a path without
+a trap after the callback returns. Each original-disk result applies only to
+the specified diagnostic configuration. [Screen-vector trial](../development/system-disk-screen-vector-20261124.md).

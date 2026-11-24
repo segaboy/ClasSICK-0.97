@@ -5311,3 +5311,9 @@ what is known about its relationship to a direct assembly call to NewPtr.
 The [source review](records/SRC-0630-original-volume-mount.md) identifies
 the published parameter block, default-volume and queue contracts used by
 the paired startup mount.
+
+## SRC-0631 - Screen-size vector and cursor services
+
+The [source review](records/SRC-0631-screen-size-vector.md) identifies
+the published screen-size slot and cursor service numbers used by the
+startup diagnostics. The original screen-size return convention remains open.

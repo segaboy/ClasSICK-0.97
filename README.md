@@ -43,6 +43,12 @@ resumed guest execution after BlockMove, and later stopped at guest PC
 $000144. On the Mac, execution reached address zero and then entered
 the Line-F exception handler. [Original-disk trials on both targets](docs/development/system-disk-dispatch-20261123.md).
 
+On November 24, both targets copied the original disk's System filename
+into low memory and then called address zero after reading the screen-size
+vector at `$0810`. Two diagnostic Mac ROMs supplied a returning callback.
+The disk then requested `HideCursor` in six cold boots.
+[Screen-vector results and reference test disk](docs/development/system-disk-screen-vector-20261124.md).
+
 Published 2026-11-17: [ROM 0.4.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/rom-v0.4.0-alpha.1) and [native 286 PC Preview 0.2.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/pc-v0.2.0-alpha.1).
 The paired experimental interactive-window release includes both targets,
 corresponding source, checksums, screenshots, GIF and video. All 16 public
