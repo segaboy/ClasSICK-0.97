@@ -165,12 +165,14 @@ def controls(layout):
 def unhandled_controls(layout):
     no_call = "no-unhandled-service-observed"
     if "screen_callback" in layout:
-        # Require the selected callback result before entering either genuine
-        # Toolbox trap. If the callee failed this comparison, spin instead.
+        # Require the selected screen result and the actual level after each
+        # cursor trap. A failed comparison spins before the refusal gateway.
         expected = 0x01560200 if layout["screen_callback"] == "d0-point" else 7
         invoke = bytes.fromhex("7007 20780810 4e90 0c80") + struct.pack(">I", expected) + bytes.fromhex("6702 60fe")
-        yield "screen-then-hide", invoke + bytes.fromhex("a852 60fe"), "HideCursor"
-        yield "screen-then-show", invoke + bytes.fromhex("a853 60fe"), "ShowCursor"
+        hidden = bytes.fromhex("a852 0c78 fffe 08d0 6702 60fe")
+        shown = bytes.fromhex("a853 4a78 08d0 6702 60fe")
+        yield "screen-hide-then-read", invoke + hidden + bytes.fromhex("a002 60fe"), "PBRead"
+        yield "screen-show-then-write", invoke + shown + bytes.fromhex("a003 60fe"), "PBWrite"
         yield "screen-no-trap", invoke + bytes.fromhex("60fe"), no_call
     # D0=8 and A0=0. Require a returned nonnull pointer, then
     # write/read it before reaching PBRead. Failure loops short of the call.

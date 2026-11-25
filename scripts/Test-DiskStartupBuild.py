@@ -169,7 +169,25 @@ def block_move_cases(pc, mac, disks):
     yield ColdCase("block-move-refusal", disks["refusal"], bytes.fromhex("55667788"), failure_post=0xd2)
 
 
-def cold_cases(pc, mac, allocation_disks, mount_disks, move_disks):
+def cursor_cases(pc, mac, disks):
+    # Read the signed word after each return, including excess Show, the lower
+    # limit and guest-written positive values. Data and address registers use
+    # distinct patterns, with the real startup stack pointer checked separately.
+    levels = struct.pack(">14h", -1, -2, -3, -2, -1, 0, 0, -1, 0, -32768, -32768, -32767, -1, 0)
+    data = [0x11001100 + i*0x10001 for i in range(8)]
+    addresses = [0x22002200 + i*0x10001 for i in range(7)]
+    registers = struct.pack(">16I", *data, *addresses, 0x7800)
+    preserved = struct.pack(">H", 0x271b) + registers + struct.pack(">H", 0x2704) + registers
+
+    names = ("hide_cursor_pc", "show_cursor_pc", "hide_cursor_level_pc", "show_cursor_level_pc")
+    targets = (0x40000a, 0x40000e, 0x400012, 0x400016) if pc else tuple(mac[name] for name in names)
+    patch = (struct.pack(">4I", *targets) + struct.pack(">hhHI", -2, -1, 0x2713, 0x52ecb017) +
+             struct.pack(">6h", -1, 0, -1, -2, -1, -2) + struct.pack(">3HI", 2, 2, 1, 0x7800))
+    for section, expected in (("levels", levels), ("registers", preserved), ("patchcursor", patch)):
+        yield ColdCase("cursor-"+section, disks[section], expected, marker_offset=len(expected))
+
+
+def cold_cases(pc, mac, allocation_disks, mount_disks, move_disks, cursor_disks):
     for name, value in (("first", 0x37), ("alternate", 0x82), ("retry", 0x37)):
         yield ColdCase(name, fixture(value), bytes([value]) + bytes(7), value, 0)
     bad = fixture(0x37)
@@ -200,6 +218,7 @@ def cold_cases(pc, mac, allocation_disks, mount_disks, move_disks):
         yield ColdCase("new-ptr-"+name, allocation_disks[name], expected, marker_offset=len(expected))
     yield from mount_cases(pc, mac, mount_disks)
     yield from block_move_cases(pc, mac, move_disks)
+    yield from cursor_cases(pc, mac, cursor_disks)
     for name, instruction in (("uninstalled-os", "a017"), ("toolbox", "a800"), ("reserved-tst", "4a48")):
         yield ColdCase(name, refusal_disk(instruction), bytes(7)+b"\x5a", failure_post=0xd2)
     if pc:
@@ -255,9 +274,12 @@ def verify(args):
     move_source = builder.ROOT/"tests/startup-block-move.S"
     move_hash = sha(move_source)
     move_disks = caller_disks(tools, out, move_source, ("overlap", "wide", "lengths", "patchmove", "refusal"))
+    cursor_source = builder.ROOT/"tests/startup-cursor.S"
+    cursor_hash = sha(cursor_source)
+    cursor_disks = caller_disks(tools, out, cursor_source, ("levels", "registers", "patchcursor"))
     for lane in ("mac128k", "pc286"):
         pc = lane == "pc286"
-        for case in cold_cases(pc, record["mac"], allocation_disks, mount_disks, move_disks):
+        for case in cold_cases(pc, record["mac"], allocation_disks, mount_disks, move_disks, cursor_disks):
             name, logical = case.name, case.disk
             source = out/f"{name}-{lane}.img"
             source.write_bytes(logical.ljust(1228800, b"\0") if pc else logical)
@@ -303,12 +325,13 @@ def verify(args):
             observations.append(dict(case=name, lane=lane, cycles=row["cycles"], pc=row["pc"],
                                      marker=view["bytes"], source_sha256=before))
     if (sha(installed) != record["pc"]["installed_disk_sha256"] or sha(args.emulator) != EMULATOR or
-            sha(fixture_source) != fixture_hash or sha(move_source) != move_hash or
+            sha(fixture_source) != fixture_hash or sha(move_source) != move_hash or sha(cursor_source) != cursor_hash or
             any(sha(builder.ROOT/p) != h for p,h in mount_inputs.items()) or
             any(sha(bundle/n) != h for n, h in record["artifacts"].items())):
         raise ValueError("tested runtime or emulator changed")
     report = dict(status="generated-controls-pass", runner_sha256=sha(Path(__file__)), fixture_sha256=fixture_hash,
-                  mount_inputs=mount_inputs, block_move_fixture_sha256=move_hash, manifest_sha256=sha(bundle/"manifest.json"),
+                  mount_inputs=mount_inputs, block_move_fixture_sha256=move_hash, cursor_fixture_sha256=cursor_hash,
+                  manifest_sha256=sha(bundle/"manifest.json"),
                   installed_sha256=sha(installed), emulator_sha256=EMULATOR, observations=observations)
     (out/"report.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     print(report["status"])

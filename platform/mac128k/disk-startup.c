@@ -30,19 +30,29 @@ extern void cs_mac_new_ptr_sys(void);
 extern void cs_mac_new_ptr_sys_clear(void);
 extern void cs_mac_mount_vol(void);
 extern void cs_mac_block_move(void);
+extern void cs_mac_hide_cursor(void), cs_mac_show_cursor(void);
+extern void cs_mac_hide_cursor_level(void), cs_mac_show_cursor_level(void);
 /* The assembly entry defines these as absolute guest RAM symbols. */
 extern volatile uint32_t cs_mac_current_zone, cs_mac_application_limit;
 extern volatile int16_t cs_mac_memory_error;
 extern volatile uint32_t cs_mac_default_vcb, cs_mac_vcb_head, cs_mac_vcb_tail;
 extern volatile uint16_t cs_mac_vcb_flags;
+extern volatile uint32_t cs_mac_jhide_cursor, cs_mac_jshow_cursor;
+extern volatile int16_t cs_mac_cursor_level;
 
 uint32_t cs_mac_trap_target(uint32_t word)
 {
     uint32_t target;
     int new_ptr = (word & 0xf9ffu) == 0xa11eu;
-    if(((word&0xfe00u)!=0xa000u && !new_ptr) ||
+    int cursor = word == 0xa852u || word == 0xa853u;
+    if(((word&0xfe00u)!=0xa000u && !new_ptr && !cursor) ||
         cs_trap_get(&phase.traps,(uint16_t)(word&0xffu),&target)!=CS_TRAP_OK)
         return 0;
+    if (cursor && (target == (uint32_t)(uintptr_t)cs_mac_hide_cursor ||
+                   target == (uint32_t)(uintptr_t)cs_mac_show_cursor ||
+                   target == (uint32_t)(uintptr_t)cs_mac_hide_cursor_level ||
+                   target == (uint32_t)(uintptr_t)cs_mac_show_cursor_level))
+        return target;
     if(target==(uint32_t)(uintptr_t)cs_mac_new_ptr) {
         if (!new_ptr) return 0;
         switch (word) {
@@ -158,8 +168,13 @@ int cs_mac_load_startup_disk(void)
     cs_mac_vcb_flags = 0;
     cs_mac_vcb_head = 0;
     cs_mac_vcb_tail = 0;
+    cs_mac_jhide_cursor = (uint32_t)(uintptr_t)cs_mac_hide_cursor_level;
+    cs_mac_jshow_cursor = (uint32_t)(uintptr_t)cs_mac_show_cursor_level;
+    cs_mac_cursor_level = -1;
     return cs_trap_init(&phase.traps,&config)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1e,(uint32_t)(uintptr_t)cs_mac_new_ptr)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x0f,(uint32_t)(uintptr_t)cs_mac_mount_vol)==CS_TRAP_OK &&
-        cs_trap_set(&phase.traps,0x2e,(uint32_t)(uintptr_t)cs_mac_block_move)==CS_TRAP_OK;
+        cs_trap_set(&phase.traps,0x2e,(uint32_t)(uintptr_t)cs_mac_block_move)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x52,(uint32_t)(uintptr_t)cs_mac_hide_cursor)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x53,(uint32_t)(uintptr_t)cs_mac_show_cursor)==CS_TRAP_OK;
 }

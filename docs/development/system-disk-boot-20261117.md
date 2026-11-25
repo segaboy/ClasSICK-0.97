@@ -7,6 +7,16 @@ defines the ROM/installed-286 responsibilities and the four-disk acceptance
 corpus. This receipt retains the earlier selected-System-Disk evidence. Broader
 ROM coverage and other-disk results must not be inferred from those probes.
 
+## November 25 original-disk results
+
+The normal Mac ROM and installed 286 now implement cursor nesting and
+the replaceable HideCursor and ShowCursor handlers during startup. With
+a returning test routine at the screen-size vector, the original disk hid
+the cursor and then requested PBOpen on both targets. The Mac asked for the
+startup-screen filename, which is absent from the supplied disk. The
+normal builds still stop before this point at the screen-size callback.
+[Paired build and original-disk measurements](system-disk-cursor-20261125.md).
+
 ## November 24 original-disk results
 
 The 68k ROM and the installed 286 both copied the disk's System filename

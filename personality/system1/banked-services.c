@@ -127,16 +127,111 @@ static cs_m68k_result leave_patch(const cs_m68k_bus_backend *b,const cs_m68k_gua
         CS_GUEST_READ|CS_GUEST_EXECUTE,&unused);
     if(status!=CS_M68K_OK)return status;
     proposed->pc=next;proposed->a[7]+=4;
-    proposed->d[1]=call->d1;proposed->d[2]=call->d2;proposed->a[1]=call->a1;
-    if(!(call->word&0x0100u))proposed->a[0]=call->a0;
-    uint16_t low=(uint16_t)frame->d[0];
-    proposed->sr=(uint16_t)((frame->sr&0xfff0u)|(low==0?4u:((low&0x8000u)?8u:0u)));
+    if(!(call->word&0x0800u)){
+        proposed->d[1]=call->d1;proposed->d[2]=call->d2;proposed->a[1]=call->a1;
+        if(!(call->word&0x0100u))proposed->a[0]=call->a0;
+        uint16_t low=(uint16_t)frame->d[0];
+        proposed->sr=(uint16_t)((frame->sr&0xfff0u)|(low==0?4u:((low&0x8000u)?8u:0u)));
+    }
     if(!permit(guard,CS_M68K_GUARD_COMMIT,frame,proposed,report->cpu.word,next,0,0))
         return done(report,CS_M68K_POLICY);
     --state->depth;
     copy_frame(frame,proposed);
     return done(report,CS_M68K_OK);
 }
+
+/* These level transitions are native 286 code. The ROM-shaped tokens execute
+ * only as explicit saved-handler calls; they carry no historical ROM data. */
+uint16_t cs_s1_banked_hide_level(uint16_t level)
+{
+    if(level<0x8000u)return 0xffffu;
+    return level==0x8000u?level:(uint16_t)(level-1u);
+}
+uint16_t cs_s1_banked_show_level(uint16_t level)
+{
+    return level<0x8000u?0:(uint16_t)(level+1u);
+}
+
+static int cursor_word(uint16_t word)
+{
+    return word==0xa852u || word==0xa853u;
+}
+
+static int cursor_stack_alias(uint32_t at,unsigned bytes)
+{
+    /* All admitted product stack slots lie in the repeated low RAM block. */
+    uint32_t physical=at&0x1ffffUL;
+    return physical<CS_S1_CURSOR_STATE+2 && CS_S1_CURSOR_STATE<physical+bytes;
+}
+
+static cs_m68k_result cursor_step(const cs_m68k_transfer_backend *backend,
+    const cs_trap_gateway *gateway,const cs_m68k_guard *guard,cs_trap_frame *frame,
+    cs_trap_frame *proposed,cs_m68k_bus_report *report,uint32_t stack_base,cs_s1_patch_state *patch)
+{
+    const cs_m68k_bus_backend *bus=&backend->scalar;
+    uint16_t word=report->cpu.word;
+    int hide=word==0xa852u;
+    uint32_t wrapper=hide?CS_S1_HIDE_CURSOR_TOKEN:CS_S1_SHOW_CURSOR_TOKEN;
+    uint32_t level_entry=hide?CS_S1_HIDE_LEVEL_TOKEN:CS_S1_SHOW_LEVEL_TOKEN;
+    uint32_t target=level_entry;
+    if(frame->a[7]<stack_base+6 || cursor_stack_alias(frame->a[7]-6,10))
+        return done(report,CS_M68K_POLICY);
+    for(unsigned i=0;i<patch->depth;++i)
+        if(cursor_stack_alias(patch->calls[i].slot,4))return done(report,CS_M68K_POLICY);
+    if(frame->pc!=level_entry){
+        target=wrapper;
+        if(frame->pc!=wrapper){
+            report->cpu.service.status=cs_trap_get(gateway,(uint16_t)(word&0x1ffu),&target);
+            if(report->cpu.service.status!=CS_TRAP_OK)return done(report,CS_M68K_SERVICE);
+        }
+        if(target==wrapper){
+            uint32_t hook=hide?0x800u:0x804u;
+            cs_m68k_result result=patch_read(bus,report,guard,frame,proposed,
+                CS_M68K_GUARD_READ,hook,4,CS_GUEST_READ,&target);
+            if(result!=CS_M68K_OK)return result;
+        }
+    }
+    report->cpu.service.target=target;
+    if(target!=level_entry){
+        int cursor_entry=target==CS_S1_HIDE_CURSOR_TOKEN || target==CS_S1_SHOW_CURSOR_TOKEN ||
+            target==CS_S1_HIDE_LEVEL_TOKEN || target==CS_S1_SHOW_LEVEL_TOKEN;
+        if((target&1u) || (!cursor_entry &&
+            (target<gateway->config.ram_begin || target>=gateway->config.ram_end)))
+            return done(report,CS_M68K_POLICY);
+        if(frame->pc==wrapper){
+            /* A saved directory handler tail-calls the low-memory hook.
+             * Its caller's subroutine return address stays on top. */
+            uint32_t unused;
+            cs_m68k_result checked=patch_read(bus,report,guard,frame,proposed,
+                CS_M68K_GUARD_TARGET,target,2,CS_GUEST_READ|CS_GUEST_EXECUTE,&unused);
+            if(checked!=CS_M68K_OK)return checked;
+            proposed->pc=target;
+            if(!permit(guard,CS_M68K_GUARD_COMMIT,frame,proposed,word,target,0,0))
+                return done(report,CS_M68K_POLICY);
+            report->branch_taken=1;
+            copy_frame(frame,proposed);
+            return done(report,CS_M68K_OK);
+        }
+        return enter_patch(backend,guard,frame,proposed,report,stack_base,patch,target);
+    }
+    uint32_t level;
+    cs_m68k_result result=patch_read(bus,report,guard,frame,proposed,CS_M68K_GUARD_READ,
+        CS_S1_CURSOR_STATE,2,CS_GUEST_READ,&level);
+    if(result!=CS_M68K_OK)return result;
+    report->address=CS_S1_CURSOR_STATE;report->bytes=2;report->access=CS_GUEST_WRITE;
+    if(!permit(guard,CS_M68K_GUARD_WRITE,frame,proposed,word,CS_S1_CURSOR_STATE,2,CS_GUEST_WRITE))
+        return done(report,CS_M68K_POLICY);
+    proposed->pc=frame->pc+2;
+    if(!permit(guard,CS_M68K_GUARD_COMMIT,frame,proposed,word,proposed->pc,0,0))
+        return done(report,CS_M68K_POLICY);
+    uint16_t updated=hide?cs_s1_banked_hide_level((uint16_t)level):cs_s1_banked_show_level((uint16_t)level);
+    report->memory=bus->write(bus->context,CS_S1_CURSOR_STATE,2,updated);
+    if(report->memory!=CS_GUEST_OK)return done(report,CS_M68K_ADDRESS);
+    report->cpu.service_called=1;
+    copy_frame(frame,proposed);
+    return done(report,CS_M68K_OK);
+}
+
 static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
     const cs_trap_gateway *gateway,cs_trap_gateway *publish_gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *patch,
@@ -169,7 +264,8 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
         if((call->slot&1u) || call->slot<=limits->base || limits->size<4 ||
             call->slot-limits->base>limits->size-4 || (call->continuation&1u) ||
             call->continuation>0xfffffeUL || ((call->word&0xfe00u)!=0xa000u &&
-                !(newptr && (call->word&0xf9ffu)==0xa11eu)) ||
+                !(newptr && (call->word&0xf9ffu)==0xa11eu) &&
+                !(move && cursor_word(call->word))) ||
             frame->a[7]>call->slot)return done(report,CS_M68K_POLICY);
         active.base=limits->base;active.size=call->slot-limits->base;
         limits=&active;
@@ -182,6 +278,8 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
         return done(report,CS_M68K_POLICY);
     if(returning)return leave_patch(b,guard,frame,&proposed,report,patch);
     (void)cs_trap_decode(word,&report->cpu.service.decoded);
+    if(move && cursor_word(word))
+        return cursor_step(backend,gateway,guard,frame,&proposed,report,limits->base,patch);
     int allocating=newptr!=0 && (word&0xf9ffu)==0xa11eu;
     if(patch!=0 && ((word&0xfe00u)==0xa000u || allocating)){
         uint32_t installed;

@@ -38,12 +38,13 @@ M68K_SHA = {
     "objdump": "cd558fa890b6624a7478abdcbbbc882d6db193a34717123c6883215f0f02d390"}
 
 
-def source_hashes():
-    sources = set(PC + MAC + [LINKER_SCRIPT, "platform/pc286/preview-boot.asm",
+def source_hashes(pc_sources=None):
+    pc_sources = PC if pc_sources is None else pc_sources
+    sources = set(pc_sources + MAC + [LINKER_SCRIPT, "platform/pc286/preview-boot.asm",
         "platform/pc286/preview-install.asm", "scripts/Build-DiskStartup.py",
         "scripts/m68k_windows_toolchain.py", "scripts/Build-PC286PreviewMedia.py",
         "scripts/pc286_loader.py", "scripts/pc286_hard_disk_loader.py", "scripts/pc286-toolchain-lock.json"])
-    pending = list(MAC + PC)
+    pending = list(MAC + pc_sources)
     while pending:
         path = ROOT / pending.pop()
         for include in re.findall(r'^\s*#include\s+"([^"]+)"', path.read_text(), re.M):
@@ -54,12 +55,16 @@ def source_hashes():
     return {path: sha(ROOT/path) for path in sorted(sources)}
 
 
-def build(m68k_bin, tool, assembler, output):
+def build(m68k_bin, tool, assembler, output, *, screen_probe=False):
     output = output.resolve()
     if output == ROOT or ROOT in output.parents or output.exists():
         raise ValueError("choose a new output directory outside the repository")
     output.parent.mkdir(parents=True, exist_ok=True)
-    inputs = source_hashes()
+    pc_sources = PC
+    if screen_probe:
+        pc_sources = ["probes/pc286/screen-callback-globals.c" if path == "personality/system1/startup-globals.c"
+                      else path for path in PC]
+    inputs = source_hashes(pc_sources)
     native, identity = inspect(m68k_bin)
     if {k: v["sha256"] for k, v in identity["tools"].items()} != M68K_SHA:
         raise ValueError("m68k tool identity differs")
@@ -115,6 +120,11 @@ def build(m68k_bin, tool, assembler, output):
             ("block_move_pc", "cs_mac_block_move"),
             ("block_move_return_pc", "cs_mac_block_move_return"),
             ("block_move_error_pc", "cs_mac_block_move_error"),
+            ("hide_cursor_pc", "cs_mac_hide_cursor"),
+            ("show_cursor_pc", "cs_mac_show_cursor"),
+            ("hide_cursor_level_pc", "cs_mac_hide_cursor_level"),
+            ("show_cursor_level_pc", "cs_mac_show_cursor_level"),
+            ("cursor_level_return_pc", "cs_mac_cursor_level_return"),
             ("service_return_pc", "cs_mac_startup_service_return"),
             ("line_a_pc", "cs_mac_startup_line_a"),
             ("startup_stop_pc", "cs_mac_startup_stop"))}
@@ -133,7 +143,7 @@ def build(m68k_bin, tool, assembler, output):
             raise ValueError("Mac ROM vectors or linked layout differ")
         (result/ROM).write_bytes(image.ljust(65536, b"\xff"))
         objects = []
-        for index, src in enumerate(PC):
+        for index, src in enumerate(pc_sources):
             obj = work/f"pc{index}.obj"
             run(tool/"binnt64/wcc.exe", "-zq", "-2", "-ms", "-zm", "-zl", "-s", "-os", "-zastd=c99",
                 "-we", "-dCS_C16_REQUIRE_16BIT", "-i="+str(tool/"h"), "-fo="+str(obj), ROOT/src)
@@ -146,6 +156,8 @@ def build(m68k_bin, tool, assembler, output):
         native_pcs = {}
         for field, name in (("startup_step_pc", "cs_s1_banked_disk_step_"),
                             ("block_move_pc", "cs_pc286_startup_block_move_"),
+                            ("hide_cursor_level_pc", "cs_s1_banked_hide_level_"),
+                            ("show_cursor_level_pc", "cs_s1_banked_show_level_"),
                             ("mount_vol_pc", "cs_pc286_startup_mount_vol_"),
                             ("mount_vol_success_pc", "cs_pc286_publish_mount_"),
                             ("mount_vol_failure_pc", "cs_pc286_mount_error_"),
@@ -163,11 +175,11 @@ def build(m68k_bin, tool, assembler, output):
         package = media.build_install_media(binary.read_bytes(), int(entry[1], 16), base + size,
                                             assembler, linker, work/"installer")
         shutil.copyfile(work/"installer/install-floppy.img", result/INSTALLER)
-        if source_hashes() != inputs:
+        if source_hashes(pc_sources) != inputs:
             raise ValueError("source inputs changed during build")
-        manifest = dict(profile="disk-startup-developer", specification="SPEC-0141",
+        manifest = dict(profile="disk-startup-screen-probe" if screen_probe else "disk-startup-developer", specification="SPEC-0141",
             artifacts={n: sha(result/n) for n in (ROM, INSTALLER)}, sources=inputs,
-            mac_sources=MAC, pc_sources=PC, m68k_tools=M68K_SHA,
+            mac_sources=MAC, pc_sources=pc_sources, m68k_tools=M68K_SHA,
             pc_assembler=package["assembler_sha256"], pc_linker=package["linker_sha256"],
             mac=dict(rom_used=len(image), reset_sp=vectors[0], reset_pc=vectors[1],
                      exception_vectors=list(vectors[2:]), ram_data_start=symbols["__data_start"],

@@ -63,6 +63,12 @@ cs_m68k_result cs_s1_banked_volume_step(const cs_m68k_transfer_backend *backend,
 /* Native disk-startup entry with BlockMove. Guest RAM replacements are
  * resolved before any native callback. Existing profiles keep their scope. */
 #define CS_S1_STARTUP_BLOCK_MOVE_TOKEN UINT32_C(0x400008)
+/* Four immutable 68k entries exposed only by the installed 286 profile. */
+#define CS_S1_HIDE_CURSOR_TOKEN UINT32_C(0x40000a)
+#define CS_S1_SHOW_CURSOR_TOKEN UINT32_C(0x40000e)
+#define CS_S1_HIDE_LEVEL_TOKEN UINT32_C(0x400012)
+#define CS_S1_SHOW_LEVEL_TOKEN UINT32_C(0x400016)
+#define CS_S1_CURSOR_STATE UINT32_C(0x08d0)
 cs_m68k_result cs_s1_banked_disk_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,

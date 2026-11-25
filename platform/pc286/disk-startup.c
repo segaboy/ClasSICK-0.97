@@ -10,6 +10,7 @@
 
 static cs_pc286_m68k_memory memory;
 static cs_m68k_transfer_backend backend;
+static cs_m68k_bus_backend ram_bus;
 static cs_trap_frame cpu;
 static cs_pc286_floppy floppy;
 static cs_block_device disk;
@@ -41,6 +42,38 @@ static int allow(const void *context,const cs_m68k_guard_event *event)
     (void)context;(void)event;return 1;
 }
 
+/* Guest-readable, executable saved entry points of the installed PC runtime.
+ * Each entry selects its native 286 handler and returns to a 68k caller.
+ * No general ROM aperture is mapped. All writes use the ordinary RAM bus. */
+static const uint8_t cursor_entries[]={
+    0xa8,0x52,0x4e,0x75, 0xa8,0x53,0x4e,0x75,
+    0xa8,0x52,0x4e,0x75, 0xa8,0x53,0x4e,0x75
+};
+static cs_guest_result startup_span(const void *context,uint32_t at,uint32_t bytes,uint32_t access)
+{
+    if(at<CS_S1_HIDE_CURSOR_TOKEN || at-CS_S1_HIDE_CURSOR_TOKEN>=sizeof cursor_entries)
+        return ram_bus.span(context,at,bytes,access);
+    if(!bytes || bytes>sizeof cursor_entries-(at-CS_S1_HIDE_CURSOR_TOKEN))return CS_GUEST_ADDRESS;
+    if(!(access&CS_GUEST_READ) || (access&~(CS_GUEST_READ|CS_GUEST_EXECUTE)))return CS_GUEST_PERMISSION;
+    return ram_bus.validate(context);
+}
+static cs_guest_result startup_read(const void *context,uint32_t at,unsigned width,uint32_t access,uint32_t *out)
+{
+    if(at<CS_S1_HIDE_CURSOR_TOKEN || at-CS_S1_HIDE_CURSOR_TOKEN>=sizeof cursor_entries)
+        return ram_bus.read(context,at,width,access,out);
+    if(!out)return CS_GUEST_ARGUMENT;
+    if(width!=1 && width!=2 && width!=4)return CS_GUEST_WIDTH;
+    if(width>1 && (at&1u))return CS_GUEST_ADDRESS;
+    cs_guest_result result=startup_span(context,at,width,access);
+    if(result==CS_GUEST_OK){
+        uint32_t value=0;
+        unsigned offset=(unsigned)(at-CS_S1_HIDE_CURSOR_TOKEN);
+        for(unsigned i=0;i<width;++i)value=(value<<8)|cursor_entries[offset+i];
+        *out=value;
+    }
+    return result;
+}
+
 static int bind_ram(void)
 {
     static const cs_pg_region region={0,0x20000UL,7,0,4};
@@ -52,6 +85,9 @@ static int bind_ram(void)
     if(cs_pc286_guest_bind(&memory.guest,&region,1,banks,4,0x30000UL,0x20000UL,
             &memory.generation)!=CS_PG_OK || cs_pc286_mac128k_transfer_backend(&backend,&memory)!=CS_PG_OK)
         return 0;
+    ram_bus=backend.scalar;
+    backend.scalar.span=startup_span;
+    backend.scalar.read=startup_read;
     for(unsigned i=0;i<4;++i){
         volatile uint8_t __far *bytes=(volatile uint8_t __far *)((uint32_t)banks[i].segment<<16);
         for(unsigned n=0;n<0x8000u;++n)bytes[n]=0;
@@ -346,10 +382,15 @@ void start(void)
     if(!cs_mac128k_seed_floppy_startup_globals(phase.globals,sizeof phase.globals))fail(0xd1);
     cs_startup_heap_globals(phase.globals);
     if(!seed(CS_MAC128K_GLOBALS_BASE,phase.globals,sizeof phase.globals))fail(0xd1);
+    store_long(0x800,CS_S1_HIDE_LEVEL_TOKEN);
+    store_long(0x804,CS_S1_SHOW_LEVEL_TOKEN);
+    store_word(CS_S1_CURSOR_STATE,0xffffu);
     if(cs_trap_init(&phase.running.traps,&directory)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x1e,CS_S1_STARTUP_NEW_PTR_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,15,CS_S1_STARTUP_MOUNT_VOL_TOKEN)!=CS_TRAP_OK ||
-        cs_trap_set(&phase.running.traps,0x2e,CS_S1_STARTUP_BLOCK_MOVE_TOKEN)!=CS_TRAP_OK)fail(0xd1);
+        cs_trap_set(&phase.running.traps,0x2e,CS_S1_STARTUP_BLOCK_MOVE_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x52,CS_S1_HIDE_CURSOR_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x53,CS_S1_SHOW_CURSOR_TOKEN)!=CS_TRAP_OK)fail(0xd1);
     cs_startup_heap_init(&phase.running.heap);
     phase.running.online_vcb=0;
     uint8_t *state=(uint8_t *)&phase.running.patches;

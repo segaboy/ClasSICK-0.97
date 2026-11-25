@@ -9,6 +9,10 @@
     .set cs_mac_vcb_flags,0x0356
     .set cs_mac_vcb_head,0x0358
     .set cs_mac_vcb_tail,0x035c
+    .global cs_mac_jhide_cursor,cs_mac_jshow_cursor,cs_mac_cursor_level
+    .set cs_mac_jhide_cursor,0x0800
+    .set cs_mac_jshow_cursor,0x0804
+    .set cs_mac_cursor_level,0x08d0
     .section .vectors,"a"
     .global cs_mac_startup_vectors
 cs_mac_startup_vectors:
@@ -97,6 +101,8 @@ cs_mac_startup_line_a:
     moveq #0,%d1
     move.w (%a0),%d1
     addq.l #2,22(%sp)
+    btst #11,%d1
+    bne.s .Ltoolbox
     btst #8,%d1
     bne.s .Lreturns_a0
     pea .Lrestore_a0
@@ -106,6 +112,8 @@ cs_mac_startup_line_a:
 .Llookup:
     move.l %d1,-(%sp)
     jsr cs_mac_trap_target
+    .global cs_mac_os_lookup_return
+cs_mac_os_lookup_return:
     addq.l #4,%sp
     tst.l %d0
     beq.w cs_mac_startup_stop
@@ -126,6 +134,23 @@ cs_mac_startup_line_a:
     lea 20(%sp),%sp
     .global cs_mac_startup_service_return
 cs_mac_startup_service_return:
+    rte
+
+    /* A no-argument Toolbox procedure sees the guest's return PC at (SP).
+       Slide the exception frame down four bytes, keeping that PC above it.
+       RTE restores the caller's SR and enters the chosen procedure. */
+.Ltoolbox:
+    move.l %d1,-(%sp)
+    jsr cs_mac_trap_target
+    .global cs_mac_toolbox_lookup_return
+cs_mac_toolbox_lookup_return:
+    addq.l #4,%sp
+    tst.l %d0
+    beq.w cs_mac_startup_stop
+    movea.l 16(%sp),%a1
+    move.w 20(%sp),16(%sp)
+    move.l %d0,18(%sp)
+    movem.l (%sp)+,%d0-%d2/%a0
     rte
 
     /* Actual ROM addresses returned by GetTrapAddress. The only C result
@@ -162,6 +187,49 @@ cs_mac_set_trap_address:
 cs_mac_startup_stop:
     stop #0x2700
     bra.s cs_mac_startup_stop
+
+    /* The trap directory holds the wrappers. A saved wrapper reads the
+       current low-memory hook even if the directory has since been patched. */
+    .macro cursor_hook slot
+    subq.l #4,%sp
+    move.w %sr,-(%sp)
+    move.l \slot,2(%sp)
+    move.w (%sp)+,%ccr
+    rts
+    .endm
+    .global cs_mac_hide_cursor,cs_mac_show_cursor
+cs_mac_hide_cursor:
+    cursor_hook cs_mac_jhide_cursor
+cs_mac_show_cursor:
+    cursor_hook cs_mac_jshow_cursor
+
+    /* This startup profile owns no drawn cursor or saved background.
+       Only the guest's signed nesting level changes. */
+    .global cs_mac_hide_cursor_level,cs_mac_show_cursor_level
+cs_mac_hide_cursor_level:
+    move.w %sr,-(%sp)
+    tst.w cs_mac_cursor_level
+    bmi.s .Lhide_negative
+    move.w #-1,cs_mac_cursor_level
+    bra.s .Lcursor_done
+.Lhide_negative:
+    cmpi.w #-32768,cs_mac_cursor_level
+    beq.s .Lcursor_done
+    subq.w #1,cs_mac_cursor_level
+    bra.s .Lcursor_done
+cs_mac_show_cursor_level:
+    move.w %sr,-(%sp)
+    tst.w cs_mac_cursor_level
+    bmi.s .Lshow_negative
+    clr.w cs_mac_cursor_level
+    bra.s .Lcursor_done
+.Lshow_negative:
+    addq.w #1,cs_mac_cursor_level
+.Lcursor_done:
+    move.w (%sp)+,%ccr
+    .global cs_mac_cursor_level_return
+cs_mac_cursor_level_return:
+    rts
 
     /* The directory publishes the plain entry for direct JSR. The selector
        for a mediated call comes from its actual instruction. */

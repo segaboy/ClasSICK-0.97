@@ -5317,3 +5317,9 @@ the paired startup mount.
 The [source review](records/SRC-0631-screen-size-vector.md) identifies
 the published screen-size slot and cursor service numbers used by the
 startup diagnostics. The original screen-size return convention remains open.
+
+## SRC-0632 - QuickDraw cursor nesting
+
+The [source review](records/SRC-0632-startup-cursor-level.md) identifies
+the documented counter semantics and the locations used by the disk-startup
+cursor handlers.

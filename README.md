@@ -49,6 +49,12 @@ vector at `$0810`. Two diagnostic Mac ROMs supplied a returning callback.
 The disk then requested `HideCursor` in six cold boots.
 [Screen-vector results and reference test disk](docs/development/system-disk-screen-vector-20261124.md).
 
+On November 25 the Mac ROM and installed 286 passed the cursor nesting
+and patch tests. With a returning diagnostic screen-size routine, the
+original disk executed HideCursor and requested PBOpen on both targets.
+On the Mac, the requested startup-screen filename was absent from the disk.
+[Developer build and original-disk results](docs/development/system-disk-cursor-20261125.md).
+
 Published 2026-11-17: [ROM 0.4.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/rom-v0.4.0-alpha.1) and [native 286 PC Preview 0.2.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/pc-v0.2.0-alpha.1).
 The paired experimental interactive-window release includes both targets,
 corresponding source, checksums, screenshots, GIF and video. All 16 public

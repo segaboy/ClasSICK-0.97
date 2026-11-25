@@ -12,11 +12,10 @@ __wrap_cs_mac_trap_target:
     /* Only the lookup made by the native Line-A dispatcher is an observed
        service request. A direct guest call to this helper keeps its zero. */
     move.l (%sp),%d0
-    cmpi.l #cs_mac_startup_line_a,%d0
-    bcs.s .Ldirect_refusal
-    cmpi.l #cs_mac_startup_service_return,%d0
-    bcs.s cs_diag_gateway
-.Ldirect_refusal:
+    cmpi.l #cs_mac_os_lookup_return,%d0
+    beq.s cs_diag_gateway
+    cmpi.l #cs_mac_toolbox_lookup_return,%d0
+    beq.s cs_diag_gateway
     moveq #0,%d0
 .Lreturn:
     rts
