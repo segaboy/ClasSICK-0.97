@@ -5323,3 +5323,9 @@ startup diagnostics. The original screen-size return convention remains open.
 The [source review](records/SRC-0632-startup-cursor-level.md) identifies
 the documented counter semantics and the locations used by the disk-startup
 cursor handlers.
+
+## SRC-0633 - File Manager names and PBOpen
+
+The [published File Manager interface](records/SRC-0633-startup-open.md)
+defines the name comparison, the parameter block and the access path
+returned on a successful data-fork open.

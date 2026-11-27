@@ -113,6 +113,7 @@ class ColdCase:
     marker: int = 0xAC
     marker_offset: int = 8
     failure_post: int = 0
+    bad_floppy_block: int | None = None
 
 
 def mount_cases(pc, mac, callers):
@@ -151,7 +152,8 @@ def mount_cases(pc, mac, callers):
             struct.pack_into(">H", disk, 1024+10, 0x8000)
             disk[1024+37:1024+43] = b"LockFS"
         expected = wanted + tail
-        yield ColdCase(name, disk, expected, marker_offset=len(expected))
+        yield ColdCase(name, disk, expected, marker_offset=len(expected),
+                       bad_floppy_block=2 if name == "mount-read-error" else None)
 
 
 def block_move_cases(pc, mac, disks):
@@ -187,7 +189,61 @@ def cursor_cases(pc, mac, disks):
         yield ColdCase("cursor-"+section, disks[section], expected, marker_offset=len(expected))
 
 
-def cold_cases(pc, mac, allocation_disks, mount_disks, move_disks, cursor_disks):
+def open_cases(pc, mac, callers):
+    original, _ = import_module("Test-MfsVolumeMedia").original_media()
+    second_entry = 5*512
+    if original[second_entry+50:second_entry+55] != b"\x04Desk":
+        raise ValueError("expected Desk in the second MFS directory sector")
+
+    def disk(section, name=b"dEsK"):
+        raw = bytearray(original)
+        raw[:1024] = callers[section][:1024]
+        raw[10:26] = (bytes([len(name)])+name).ljust(16, b"\0")
+        return raw
+
+    def lookup_result(error):
+        # The disk publishes the mount return and initializes its live PB and
+        # guards before calling Open. On a refused/deferred call all 32 PB
+        # bytes, both register sentinels and the pre-call marker must survive.
+        returned = error is not None
+        prefix = struct.pack(">IhhHHI", 0x43210000, 0, -1, 0x4f50, 0x2718 if returned else 0xcccc,
+                             (0x12340000 | (error & 0xffff)) if returned else 0xccfeedcc)
+        pb = bytes(16) + struct.pack(">hIhhBBI", error if returned else 0x3456, 0x800a, -1, 0x7788, 0, 1, 0x13579bdf)
+        registers = (0x9110, 0x7800, 0xac) if returned else (0xccccaaaa, 0xccccbbbb, 0x5a)
+        return prefix + pb + struct.pack(">IIB", *registers)
+
+    for label, name, error in (("found", b"dEsK", None), ("missing", b"dEsK", -43),
+                               ("io-error", b"dEsK", -36), ("malformed", b"dEsK", -60),
+                               ("driver", b".Own", None), ("path", b"A:B", None),
+                               ("extended-name", b"D\x8esk", None), ("ambiguous-entry", b"dEsK", None)):
+        raw = disk("lookup", name)
+        if label == "missing":
+            # Change only one name byte on disk. The boot blocks and PB are
+            # exactly the same as in the successful directory-match control.
+            raw[second_entry+52] = ord("u")
+        if label == "malformed":
+            raw[second_entry] = 1  # Nonpadding directory entry without its active bit.
+        if label == "ambiguous-entry":
+            raw[second_entry+52] = 0x8e
+        yield ColdCase("open-"+label, raw, lookup_result(error), marker_offset=56,
+                       failure_post=0xd2 if error is None else 0,
+                       bad_floppy_block=5 if label == "io-error" else None)
+
+    def returned(error, volume):
+        return struct.pack(">HIhhH", 0x2718 if error < 0 else 0x2710,
+                           0x12340000 | (error & 0xffff), error, volume, 0x7788)
+
+    mount = struct.pack(">Ihh", 0x43210000, 0, -1)
+    tail = struct.pack(">II", 0x9300, 0x7800)
+    invalid = (returned(-35, 1) + mount + returned(-43, 0) + returned(-43, 1) + returned(-43, -1) +
+               returned(-35, -2) + returned(-37, -1) + returned(-50, -1) + tail)
+    native = 0x40001a if pc else mac["open_pc"]
+    patch = mount + struct.pack(">I", native) + returned(0x5522, 0) + returned(-43, -1) + struct.pack(">H", 1) + tail
+    for label, section, wanted in (("parameters", "openinvalid", invalid), ("patch", "patchopen", patch)):
+        yield ColdCase("open-"+label, disk(section), wanted, marker_offset=len(wanted))
+
+
+def cold_cases(pc, mac, allocation_disks, mount_disks, move_disks, cursor_disks, open_disks):
     for name, value in (("first", 0x37), ("alternate", 0x82), ("retry", 0x37)):
         yield ColdCase(name, fixture(value), bytes([value]) + bytes(7), value, 0)
     bad = fixture(0x37)
@@ -219,6 +275,7 @@ def cold_cases(pc, mac, allocation_disks, mount_disks, move_disks, cursor_disks)
     yield from mount_cases(pc, mac, mount_disks)
     yield from block_move_cases(pc, mac, move_disks)
     yield from cursor_cases(pc, mac, cursor_disks)
+    yield from open_cases(pc, mac, open_disks)
     for name, instruction in (("uninstalled-os", "a017"), ("toolbox", "a800"), ("reserved-tst", "4a48")):
         yield ColdCase(name, refusal_disk(instruction), bytes(7)+b"\x5a", failure_post=0xd2)
     if pc:
@@ -277,9 +334,12 @@ def verify(args):
     cursor_source = builder.ROOT/"tests/startup-cursor.S"
     cursor_hash = sha(cursor_source)
     cursor_disks = caller_disks(tools, out, cursor_source, ("levels", "registers", "patchcursor"))
+    open_source = builder.ROOT/"tests/startup-open.S"
+    open_hash = sha(open_source)
+    open_disks = caller_disks(tools, out, open_source, ("lookup", "openinvalid", "patchopen"))
     for lane in ("mac128k", "pc286"):
         pc = lane == "pc286"
-        for case in cold_cases(pc, record["mac"], allocation_disks, mount_disks, move_disks, cursor_disks):
+        for case in cold_cases(pc, record["mac"], allocation_disks, mount_disks, move_disks, cursor_disks, open_disks):
             name, logical = case.name, case.disk
             source = out/f"{name}-{lane}.img"
             source.write_bytes(logical.ljust(1228800, b"\0") if pc else logical)
@@ -291,14 +351,20 @@ def verify(args):
                 opts += (["--fail-hard-disk-read-once", "0:0:2"] if pc else ["--mac-floppy-bad-checksum-once", "0:0"])
             if name == "read-error":
                 opts += (["--fail-floppy-read", "0:0:2"] if pc else ["--mac-floppy-bad-checksum", "0:0"])
-            if name == "mount-read-error":
-                opts += (["--fail-floppy-read", "0:0:3"] if pc else ["--mac-floppy-bad-checksum", "0:2"])
+            if case.bad_floppy_block is not None:
+                # These fixture sectors lie on track zero. PC CHS numbers
+                # sectors from 1, while the Mac IWM uses 0-based sector IDs.
+                block = case.bad_floppy_block
+                opts += (["--fail-floppy-read", f"0:0:{block+1}"] if pc else ["--mac-floppy-bad-checksum", f"0:{block}"])
             if case.failure_post:
                 opts += (["--until-post", case.failure_post] if pc else ["--until-pc", record["mac"]["startup_stop_pc"]])
             else:
                 opts += ["--until", f"{marker+case.marker_offset}:1:{case.marker}"]
             opts += ["--inspect", f"{marker}:{len(case.expected)}"]
-            row = guest(lane, opts, cycles=250000000 if pc else 16000000)
+            # A complete MFS miss reads past the last live entry; the volume
+            # parameter fixture searches the directory on three separate calls.
+            budget = 250000000 if pc else (40000000 if name.startswith("open-") else 16000000)
+            row = guest(lane, opts, cycles=budget)
             view = row["memory"]
             if case.failure_post:
                 observed, wanted = ((row.get("post"), case.failure_post) if pc else
@@ -317,20 +383,24 @@ def verify(args):
                 if name == "retry" and row["cycles"] <= next(o["cycles"] for o in observations
                                                              if o["case"] == "first" and o["lane"] == lane):
                     raise ValueError("injection did not increase the cold-start cycle count")
-            if name == "mount-read-error":
+            observation = dict(case=name, lane=lane, cycles=row["cycles"], cycle_limit=budget, pc=row["pc"],
+                               marker=view["bytes"], source_sha256=before)
+            if case.bad_floppy_block is not None:
                 count = (row["floppy_read_failure"]["injected"] if pc else
                          row["mac_floppy_checksum_fault"]["altered_nibbles"])
                 if count < (1 if pc else 2):
-                    raise ValueError("mount did not encounter the injected sector fault")
-            observations.append(dict(case=name, lane=lane, cycles=row["cycles"], pc=row["pc"],
-                                     marker=view["bytes"], source_sha256=before))
+                    raise ValueError(f"{name} did not encounter the injected sector fault")
+                observation.update(failed_floppy_block=case.bad_floppy_block, injected_faults=count)
+            observations.append(observation)
     if (sha(installed) != record["pc"]["installed_disk_sha256"] or sha(args.emulator) != EMULATOR or
             sha(fixture_source) != fixture_hash or sha(move_source) != move_hash or sha(cursor_source) != cursor_hash or
+            sha(open_source) != open_hash or
             any(sha(builder.ROOT/p) != h for p,h in mount_inputs.items()) or
             any(sha(bundle/n) != h for n, h in record["artifacts"].items())):
         raise ValueError("tested runtime or emulator changed")
     report = dict(status="generated-controls-pass", runner_sha256=sha(Path(__file__)), fixture_sha256=fixture_hash,
                   mount_inputs=mount_inputs, block_move_fixture_sha256=move_hash, cursor_fixture_sha256=cursor_hash,
+                  open_fixture_sha256=open_hash,
                   manifest_sha256=sha(bundle/"manifest.json"),
                   installed_sha256=sha(installed), emulator_sha256=EMULATOR, observations=observations)
     (out/"report.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")

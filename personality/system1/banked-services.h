@@ -69,8 +69,15 @@ cs_m68k_result cs_s1_banked_volume_step(const cs_m68k_transfer_backend *backend,
 #define CS_S1_HIDE_LEVEL_TOKEN UINT32_C(0x400012)
 #define CS_S1_SHOW_LEVEL_TOKEN UINT32_C(0x400016)
 #define CS_S1_CURSOR_STATE UINT32_C(0x08d0)
+#define CS_S1_STARTUP_OPEN_TOKEN UINT32_C(0x40001a)
 cs_m68k_result cs_s1_banked_disk_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
     cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,cs_s1_startup_service_fn move);
+/* The installed file profile also admits synchronous PBOpen after patch lookup. */
+cs_m68k_result cs_s1_banked_file_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn open_file);
 #endif

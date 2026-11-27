@@ -6,6 +6,7 @@
 #include "../../personality/system1/startup-globals.h"
 #include "../../personality/system1/startup-heap.h"
 #include "../../personality/system1/startup-mount.h"
+#include "../../personality/system1/startup-open.h"
 
 static union {
     struct {
@@ -29,6 +30,7 @@ extern void cs_mac_new_ptr_clear(void);
 extern void cs_mac_new_ptr_sys(void);
 extern void cs_mac_new_ptr_sys_clear(void);
 extern void cs_mac_mount_vol(void);
+extern void cs_mac_open(void);
 extern void cs_mac_block_move(void);
 extern void cs_mac_hide_cursor(void), cs_mac_show_cursor(void);
 extern void cs_mac_hide_cursor_level(void), cs_mac_show_cursor_level(void);
@@ -65,6 +67,7 @@ uint32_t cs_mac_trap_target(uint32_t word)
     if(target==phase.traps.config.get_token)
         return word==0xa146u || word==0xa046u?target:0;
     if(target==phase.traps.config.set_token)return word==0xa047u?target:0;
+    if(target==(uint32_t)(uintptr_t)cs_mac_open)return word==0xa000u?target:0;
     if(target==(uint32_t)(uintptr_t)cs_mac_mount_vol)return word==0xa00fu?target:0;
     if(target==(uint32_t)(uintptr_t)cs_mac_block_move)return word==0xa02eu?target:0;
     return target>=phase.traps.config.ram_begin && target<phase.traps.config.ram_end?target:0;
@@ -75,16 +78,22 @@ static int overlaps(uint32_t begin, uint32_t end, uint32_t other_begin, uint32_t
     return begin < other_end && other_begin < end;
 }
 
+static int file_ram_span(uint32_t logical, unsigned bytes, uint32_t stack_low, uint32_t stack_high)
+{
+    uint32_t at = logical & UINT32_C(0x1ffff);
+    uint32_t end = at + bytes;
+    return logical < UINT32_C(0x400000) && at != 0 && end <= UINT32_C(0x20000) &&
+        !overlaps(at, end, 0xb00, 0x2c00) && !overlaps(at, end, stack_low, stack_high) &&
+        (!online_vcb || !overlaps(at, end, online_vcb, online_vcb + CS_STARTUP_MOUNT_BYTES));
+}
+
 /* The assembly wrapper supplies the canonical, exclusive guest return span
  * and moves to its own stack before reading guest parameters or disk media. */
 int32_t cs_mac_mount_request(uint32_t parameter, uint32_t stack_low, uint32_t stack_high)
 {
     const uint32_t fault = UINT32_C(0x10000);
     uint32_t pb = parameter & UINT32_C(0x1ffff);
-    if (parameter >= UINT32_C(0x400000) || (pb & 1u) || pb < 0x828 ||
-        pb > UINT32_C(0x20000) - 24 || overlaps(pb, pb + 24, 0xb00, 0x2c00) ||
-        overlaps(pb, pb + 24, stack_low, stack_high) ||
-        (online_vcb && overlaps(pb, pb + 24, online_vcb, online_vcb + CS_STARTUP_MOUNT_BYTES)))
+    if ((pb & 1u) || pb < 0x828 || !file_ram_span(parameter, 24, stack_low, stack_high))
         return fault;
     volatile int16_t *result = (volatile int16_t *)(uintptr_t)(pb + 16);
     volatile int16_t *vref = (volatile int16_t *)(uintptr_t)(pb + 22);
@@ -116,6 +125,29 @@ int32_t cs_mac_mount_request(uint32_t parameter, uint32_t stack_low, uint32_t st
         }
     }
     *result = status;
+    return status;
+}
+
+int32_t cs_mac_open_request(uint32_t parameter, uint32_t stack_low, uint32_t stack_high)
+{
+    uint32_t pb = parameter & UINT32_C(0x1ffff);
+    if ((pb & 1u) || pb < 0x828 || !file_ram_span(parameter, 32, stack_low, stack_high))
+        return CS_STARTUP_OPEN_DEFER;
+
+    uint32_t logical_name = *(const volatile uint32_t *)(uintptr_t)(pb + 18);
+    if (!file_ram_span(logical_name, 1, stack_low, stack_high))
+        return CS_STARTUP_OPEN_DEFER;
+    const uint8_t *name = (const uint8_t *)(uintptr_t)(logical_name & UINT32_C(0x1ffff));
+    unsigned length = name[0];
+    if (!file_ram_span(logical_name, 1u + length, stack_low, stack_high))
+        return CS_STARTUP_OPEN_DEFER;
+
+    const uint8_t *fields = (const uint8_t *)(uintptr_t)pb;
+    int16_t vref = *(const volatile int16_t *)(uintptr_t)(pb + 22);
+    int32_t status = cs_startup_open_lookup(online_vcb ? &volume : NULL, &mount_work,
+                                            name + 1, length, vref, fields[26], fields[27]);
+    if (status != CS_STARTUP_OPEN_DEFER)
+        *(volatile int16_t *)(uintptr_t)(pb + 16) = (int16_t)status;
     return status;
 }
 
@@ -172,6 +204,7 @@ int cs_mac_load_startup_disk(void)
     cs_mac_jshow_cursor = (uint32_t)(uintptr_t)cs_mac_show_cursor_level;
     cs_mac_cursor_level = -1;
     return cs_trap_init(&phase.traps,&config)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0,(uint32_t)(uintptr_t)cs_mac_open)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1e,(uint32_t)(uintptr_t)cs_mac_new_ptr)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x0f,(uint32_t)(uintptr_t)cs_mac_mount_vol)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x2e,(uint32_t)(uintptr_t)cs_mac_block_move)==CS_TRAP_OK &&

@@ -7,6 +7,15 @@ defines the ROM/installed-286 responsibilities and the four-disk acceptance
 corpus. This receipt retains the earlier selected-System-Disk evidence. Broader
 ROM coverage and other-disk results must not be inferred from those probes.
 
+## November 27 original-disk results
+
+PBOpen can now return a disk-backed file-not-found result on the Mac and
+installed 286. With a returning screen-size callback, both targets got
+past the startup-screen lookup and reached InitResources on the supplied
+disk. A normal boot still needs the screen-size routine. Opening an
+existing file, loading the System resource map and launching Finder
+remain open. [Build and boot evidence](system-disk-open-20261127.md).
+
 ## November 25 original-disk results
 
 The normal Mac ROM and installed 286 now implement cursor nesting and

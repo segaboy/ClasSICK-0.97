@@ -22,7 +22,7 @@ INSTALLER = "disk-startup-286-installer.img"
 SHARED = ["core/storage/block-read.c", "core/storage/mac-boot-header.c",
           "core/storage/mfs-read.c", "core/storage/mfs-volume.c",
           "personality/system1/startup-globals.c", "personality/system1/startup-heap.c",
-          "personality/system1/startup-mount.c"]
+          "personality/system1/startup-mount.c", "personality/system1/startup-open.c"]
 MAC = [*SHARED, "core/services/traps.c", "arch/m68k/disk-startup-reset.S", "platform/mac128k/iwm-read.c",
        "platform/mac128k/iwm-capture.S", "platform/mac128k/startup-floppy.c", "platform/mac128k/disk-startup.c"]
 PC = [*SHARED, "core/cpu/m68k.c", "core/cpu/m68k-bus.c", "core/memory/guest.c",
@@ -115,6 +115,8 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False):
             ("new_ptr_success_pc", "cs_mac_new_ptr_success"),
             ("new_ptr_failure_pc", "cs_mac_new_ptr_failure"),
             ("mount_vol_pc", "cs_mac_mount_vol"),
+            ("open_pc", "cs_mac_open"),
+            ("open_not_found_pc", "cs_mac_open_not_found"),
             ("mount_vol_success_pc", "cs_mac_mount_vol_success"),
             ("mount_vol_failure_pc", "cs_mac_mount_vol_failure"),
             ("block_move_pc", "cs_mac_block_move"),
@@ -154,7 +156,9 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False):
         text = mapping.read_text()
         entry = re.search(r"Entry point address:\s*([0-9a-fA-F]+)", text)
         native_pcs = {}
-        for field, name in (("startup_step_pc", "cs_s1_banked_disk_step_"),
+        for field, name in (("startup_step_pc", "cs_s1_banked_file_step_"),
+                            ("open_pc", "cs_pc286_startup_open_"),
+                            ("open_not_found_pc", "cs_pc286_open_not_found_"),
                             ("block_move_pc", "cs_pc286_startup_block_move_"),
                             ("hide_cursor_level_pc", "cs_s1_banked_hide_level_"),
                             ("show_cursor_level_pc", "cs_s1_banked_show_level_"),

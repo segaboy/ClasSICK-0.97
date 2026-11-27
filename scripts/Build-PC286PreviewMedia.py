@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from pc286_loader import floppy,MAX_PAYLOAD,INSTALLER_MAX_STAGE
+from pc286_loader import floppy,MAX_PAYLOAD,INSTALLER_MAX_PAYLOAD,INSTALLER_MAX_STAGE
 from pc286_hard_disk_loader import crc16,DISK_BYTES
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -21,7 +21,8 @@ SCRATCH=0x7000
 def installer_layout(prefix_bytes):
     """Keep the released layout for small images. Larger images use the
     free space between the installer code and the BIOS track buffer."""
-    for blob, scratch in ((BLOB, SCRATCH), (2048, MAX_PAYLOAD), (2048, INSTALLER_MAX_STAGE)):
+    for blob, scratch in ((BLOB, SCRATCH), (2048, MAX_PAYLOAD), (2048, 0x8000),
+                          (2048, INSTALLER_MAX_STAGE)):
         if blob + prefix_bytes <= scratch:
             return blob, scratch
     raise ValueError('installer staging would overlap scratch or exceed floppy loader')
@@ -56,7 +57,7 @@ def build_install_media(payload,entry,bss_end,assembler,linker,out):
     expected_linker=next(r for r in lock['selected_members'] if r['path']=='binnt64/wlink.exe')
     if sha(linker)!=expected_linker['sha256'] or linker.stat().st_size!=expected_linker['bytes']:
         raise ValueError('linker identity mismatch')
-    if not 0<=entry<len(payload)<=59*512 or not len(payload)<=bss_end<0xf000:
+    if not 0<=entry<len(payload)<=INSTALLER_MAX_PAYLOAD or not len(payload)<=bss_end<0xf000:
         raise ValueError('payload or BSS outside the near-segment budget')
     sectors=(len(payload)+511)//512
     prefix_bytes=(sectors+1)*512

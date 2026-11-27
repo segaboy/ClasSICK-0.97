@@ -274,8 +274,9 @@ cs_mac_new_ptr_failure:
     move.w cs_mac_memory_error,%d0
     rts
 
-    .global cs_mac_mount_vol
-cs_mac_mount_vol:
+    /* Both synchronous file services use the private IWM stack. Pass the
+       exact live guest return span so their parameter writes cannot alias it. */
+    .macro file_request routine
     move.w %sr,-(%sp)
     ori.w #0x0700,%sr           /* IWM reads require masked interrupts. */
     movem.l %d0-%d1/%a0-%a1,-(%sp)
@@ -286,30 +287,35 @@ cs_mac_mount_vol:
     move.l %d0,%d1
     addi.l #22,%d1              /* Caller top for a direct JSR. */
     cmpi.l #.Lrestore_a0,18(%sp)
-    bne.s .Lmount_stack
+    bne.s .Lfile_stack\@
     addi.l #26,%d1              /* Additional saved registers and exception frame. */
-.Lmount_stack:
+.Lfile_stack\@:
     cmpi.l #0x20000,%d1
     bhi.w cs_mac_startup_stop
     cmpi.l #0x828,%d0
     bcs.w cs_mac_startup_stop
     cmpi.l #__mount_stack_top,%d0
-    bcc.s .Lmount_call
+    bcc.s .Lfile_call\@
     cmpi.l #0xb00,%d1
     bhi.w cs_mac_startup_stop
-.Lmount_call:
+.Lfile_call\@:
     movea.l %sp,%a1
     lea __mount_stack_top,%sp
     move.l %a1,-(%sp)           /* Original stack and active guest return span. */
     move.l %d1,-(%sp)
     move.l %d0,-(%sp)
     move.l %a0,-(%sp)
-    jsr cs_mac_mount_request
+    jsr \routine
     lea 12(%sp),%sp
     movea.l (%sp)+,%a1
     movea.l %a1,%sp
     cmpi.l #0x10000,%d0
     beq.w cs_mac_startup_stop
+    .endm
+
+    .global cs_mac_mount_vol
+cs_mac_mount_vol:
+    file_request cs_mac_mount_request
     tst.w %d0
     bne.s cs_mac_mount_vol_failure
     .global cs_mac_mount_vol_success
@@ -323,6 +329,25 @@ cs_mac_mount_vol_failure:
     movem.l (%sp)+,%d0-%d1/%a0-%a1
     move.w (%sp)+,%sr
     tst.w %d0
+    rts
+
+    .global cs_mac_open
+cs_mac_open:
+    file_request cs_mac_open_request
+    cmpi.w #-43,%d0
+    bne.s .Lopen_error
+    .global cs_mac_open_not_found
+cs_mac_open_not_found:
+    move.w #-43,2(%sp)          /* Only replace the saved low word of D0. */
+    bra.s .Lopen_restore
+.Lopen_error:
+    move.w %d0,2(%sp)
+.Lopen_restore:
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
+    move.w (%sp)+,%sr
+    tst.w %d0
+    .global cs_mac_open_return
+cs_mac_open_return:
     rts
 
     /* D0 has a validated positive count. D2/D3 delimit this invocation's

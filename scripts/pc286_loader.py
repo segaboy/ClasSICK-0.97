@@ -11,9 +11,11 @@ SECTOR=512
 TRACKS=((14,0x0002,0x0000,0),(15,0x0001,0x0100,14*SECTOR),
         (15,0x0101,0x0000,29*SECTOR),(15,0x0101,0x0100,44*SECTOR))
 MAX_PAYLOAD=59*SECTOR
-# A 59-sector installed program also needs a boot sector and four sectors
-# for the installer itself. The fifth floppy track supplies that staging room.
-INSTALLER_MAX_STAGE=MAX_PAYLOAD+5*SECTOR
+# The installed hard disk uses cylinder zero, four heads and 17 sectors per
+# track. Its first sector is the boot loader. The floppy additionally carries
+# four sectors of installer code before that full hard-disk prefix.
+INSTALLER_MAX_PAYLOAD=(4*17-1)*SECTOR
+INSTALLER_MAX_STAGE=INSTALLER_MAX_PAYLOAD+5*SECTOR
 FLOPPY_BYTES=1228800
 
 def floppy(payload,entry,*,bss_end=None,poison_bss=False,poison_stack=None,verify_payload=False,installer_stage=False):
@@ -34,7 +36,8 @@ def floppy(payload,entry,*,bss_end=None,poison_bss=False,poison_stack=None,verif
         code+=bytes.fromhex('fc bf')+struct.pack('<H',len(payload))+b'\xb9'+struct.pack('<H',bss_end-len(payload))
         code+=bytes.fromhex('b0a5 f3aa')
     remaining=sectors;branches=[]
-    tracks=TRACKS+((5,0x0201,0x0000,MAX_PAYLOAD),) if sectors>59 else TRACKS
+    fifth_track_count=(INSTALLER_MAX_STAGE-MAX_PAYLOAD)//SECTOR
+    tracks=TRACKS+((fifth_track_count,0x0201,0x0000,MAX_PAYLOAD),) if sectors>59 else TRACKS
     for capacity,cx,dx,bx in tracks:
         count=min(remaining,capacity)
         if not count:break

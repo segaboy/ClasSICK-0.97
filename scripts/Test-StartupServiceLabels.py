@@ -104,9 +104,9 @@ def build(bin_dir, out, unhandled_only=False, screen_callback=None):
     return layout
 
 
-def bounded(exe, rom, disk, condition=(), allow_guest_stop=False):
+def bounded(exe, rom, disk, condition=(), allow_guest_stop=False, cycles=12000000):
     run = subprocess.run([exe, "--machine", "mac128k", "--rom", rom, "--floppy", disk,
-                          "--cycles", "12000000", "--timeout-ms", "15000", *condition],
+                          "--cycles", str(cycles), "--timeout-ms", "15000", *condition],
                          capture_output=True, timeout=22, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         row = json.loads(run.stdout)
@@ -120,12 +120,12 @@ def bounded(exe, rom, disk, condition=(), allow_guest_stop=False):
     return row["status"], row["pc"]
 
 
-def classify(exe, rom, disk, layout, unhandled_only=False):
+def classify(exe, rom, disk, layout, unhandled_only=False, cycles=12000000):
     gateway = layout["gateway"]
-    status, pc = bounded(exe, rom, disk, ["--until-pc", str(gateway)], unhandled_only)
+    status, pc = bounded(exe, rom, disk, ["--until-pc", str(gateway)], unhandled_only, cycles)
     if status != "condition_met" or pc != gateway:
         return "no-unhandled-service-observed" if unhandled_only else "gateway-not-entered"
-    status, pc = bounded(exe, rom, disk)
+    status, pc = bounded(exe, rom, disk, cycles=cycles)
     if status != "cycle_limit":
         raise ValueError("unexpected terminal run status")
     for name, address in layout["terminals"].items():
@@ -162,6 +162,16 @@ def controls(layout):
     yield "direct-label", struct.pack(">HI", 0x4ef9, layout["terminals"]["InitUtil"]), "gateway-not-entered"
 
 
+def mount_request():
+    return bytes.fromhex("207c00009800 317c00010016 a00f")
+
+
+def missing_then_read():
+    # Use the mounted vRefNum. Require fnfErr in D0.w and ioResult before PBRead.
+    return mount_request() + bytes.fromhex("6702 60fe 23fc 03414243 00009700 217c 00009700 0012 a000 "
+                                           "0c40 ffd5 6702 60fe 0c68 ffd5 0010 6702 60fe a002 60fe")
+
+
 def unhandled_controls(layout):
     no_call = "no-unhandled-service-observed"
     if "screen_callback" in layout:
@@ -186,10 +196,11 @@ def unhandled_controls(layout):
     yield "block-move-then-read", moved + bytes.fromhex("a002 60fe"), "PBRead"
     # Reach a different unsupported call only after the real mount has
     # returned the expected status and updated the caller's parameter block.
-    mount = bytes.fromhex("207c00009800 317c00010016 a00f")
+    mount = mount_request()
     yield "mount-then-read", mount + bytes.fromhex("6702 60fe 4a680010 6702 60fe "
                                                    "4a680016 6b02 60fe a002 60fe"), "PBRead"
     yield "bad-volume-then-write", mount + bytes.fromhex("6b02 60fe 4a680010 6b02 60fe a003 60fe"), "PBWrite"
+    yield "open-missing-then-read", missing_then_read(), "PBRead"
     # Patch the PBRead slot to a guest RTS handler at $8300. Reach PBWrite
     # only after Set, Get and that handler return with its original value.
     patched = bytearray.fromhex("7002 207c00008300 a047 a146 a002 0c401234 6602 a003 60fe")
@@ -235,8 +246,9 @@ def run(args):
         with TemporaryDirectory(dir=out) as tmp:
             disk = Path(tmp)/"authored.raw"
             for case, code, expected in fixture_cases(layout):
-                disk.write_bytes(fixture(code, with_volume=(case == "mount-then-read")))
-                observed = classify(exe, out/"a"/ROM, disk, layout, unhandled)
+                disk.write_bytes(fixture(code, with_volume=case in ("mount-then-read", "open-missing-then-read")))
+                observed = classify(exe, out/"a"/ROM, disk, layout, unhandled,
+                                    96000000 if case == "open-missing-then-read" else 12000000)
                 if observed != expected:
                     raise ValueError(f"authored control {case} observed {observed}, expected {expected}")
                 checks[case] = {"handler": observed, "fixture_sha256": sha(disk)}
@@ -264,11 +276,14 @@ def run(args):
                 ROOT in disk.parents or sha(disk) != DISK_SHA):
             raise ValueError("qualified sources, fixtures, ROM or selected media differ")
         out.mkdir(parents=True)
-        labels = [classify(exe, rom, disk, layout, unhandled) for _ in range(3)]
+        # Directory lookups now include physical floppy I/O after mounting.
+        horizon = 96000000 if unhandled else 12000000
+        labels = [classify(exe, rom, disk, layout, unhandled, horizon) for _ in range(3)]
         if len(set(labels)) != 1 or sha(disk) != DISK_SHA:
             raise ValueError("cold observations or selected disk identity differ")
         report = {"status":"bounded-observation", "observation_mode":mode, "selected_sha256":DISK_SHA, "rom_sha256":layout["rom_sha256"],
-                  "qualification_sha256":args.qualification_sha256, "emulator_sha256":EMU_SHA, "handlers":labels}
+                  "qualification_sha256":args.qualification_sha256, "emulator_sha256":EMU_SHA, "handlers":labels,
+                  "cycle_limit":horizon}
     if inputs(screen_callback=screen) != before or sha(exe) != EMU_SHA:
         raise ValueError("sources or emulator changed during the trial")
     write_json(out/"report.json", report)

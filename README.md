@@ -55,6 +55,12 @@ original disk executed HideCursor and requested PBOpen on both targets.
 On the Mac, the requested startup-screen filename was absent from the disk.
 [Developer build and original-disk results](docs/development/system-disk-cursor-20261125.md).
 
+On November 27 both targets returned file-not-found for an absent file
+on a mounted MFS disk. With the test screen-size callback, the original
+System Disk got past its startup-screen lookup and requested InitResources
+on both machines. The normal builds still stop at the screen-size call.
+[Boot trials and developer builds](docs/development/system-disk-open-20261127.md).
+
 Published 2026-11-17: [ROM 0.4.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/rom-v0.4.0-alpha.1) and [native 286 PC Preview 0.2.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/pc-v0.2.0-alpha.1).
 The paired experimental interactive-window release includes both targets,
 corresponding source, checksums, screenshots, GIF and video. All 16 public
