@@ -33,6 +33,12 @@ cs_mfsv_result cs_mfsv_mount(const cs_block_device *device,
     cs_mfsv_workspace *scratch, cs_mfsv_volume *out);
 cs_mfsv_result cs_mfsv_directory_next(const cs_mfsv_volume *volume,
     cs_mfsv_workspace *scratch, cs_mfsv_cursor *cursor, cs_mfs_entry *out);
+/* A search reads each visited directory sector once. The matcher receives
+ * two equal-length names and must not modify the workspace or reenter the
+ * search. A NULL out tests existence. Outputs are published only on a hit. */
+typedef int (*cs_mfsv_name_match)(const uint8_t *wanted, const uint8_t *candidate, size_t length);
+cs_mfsv_result cs_mfsv_find_matching(const cs_mfsv_volume *volume, cs_mfsv_workspace *scratch,
+    const uint8_t *name, size_t length, cs_mfsv_name_match match, cs_mfs_entry *out);
 cs_mfsv_result cs_mfsv_find(const cs_mfsv_volume *volume,
     cs_mfsv_workspace *scratch, const uint8_t *name, size_t length,
     cs_mfs_entry *out);

@@ -12,7 +12,7 @@ typedef struct {
     uint8_t master[1024], directory[3][512];
     uint32_t blocks, fail_lba;
     cs_block_io_result failure;
-    unsigned calls;
+    unsigned calls, directory_reads[3];
 } source;
 static void put16(uint8_t *p,uint16_t n) { p[0]=(uint8_t)(n>>8);p[1]=(uint8_t)n; }
 static void put32(uint8_t *p,uint32_t n) { p[0]=(uint8_t)(n>>24);p[1]=(uint8_t)(n>>16);p[2]=(uint8_t)(n>>8);p[3]=(uint8_t)n; }
@@ -22,6 +22,7 @@ static uint8_t pattern(uint32_t lba,unsigned byte) {
 static cs_block_io_result read_one(void *context,uint32_t lba,uint8_t *out) {
     source *s=context;unsigned i,limit=(lba==s->fail_lba)?19u:512u;
     ++s->calls;
+    if(lba>=4u && lba<=6u)++s->directory_reads[lba-4u];
     if(lba>=s->blocks)return CS_BLOCK_IO_UNAVAILABLE;
     for(i=0;i<limit;++i) {
         if(lba==2u || lba==3u)out[i]=s->master[(lba-2u)*512u+i];
@@ -71,6 +72,46 @@ static int uniform(const void *object,size_t bytes,uint8_t value) {
 }
 static cs_block_device device_for(source *s) {
     cs_block_device d;d.blocks=s->blocks;d.read=read_one;d.context=s;return d;
+}
+
+static int matching_initial(const uint8_t *wanted,const uint8_t *candidate,size_t length) {
+    return length>0 && wanted[0]==candidate[0];
+}
+
+static int search_reads(void) {
+    source s;cs_mfsv_volume volume;cs_mfsv_workspace work;cs_mfs_entry out;
+    fixture(&s);
+    memset(s.directory,0,sizeof s.directory);
+    put16(s.master+12,4);
+    unsigned next=0;
+    for(unsigned i=0;i<3;++i) {
+        uint8_t *entry=s.directory[0]+next;
+        next+=make_entry(entry,1,i+1);
+        entry[51]=(uint8_t)('A'+i);
+    }
+    (void)make_entry(s.directory[1],3,4);
+    memcpy(s.directory[1]+51,"Far",3);
+    cs_block_device device=device_for(&s);
+    CHECK(cs_mfsv_mount(&device,&work,&volume)==CS_MFSV_OK);
+    CHECK(cs_mfsv_find(&volume,&work,(const uint8_t *)"C",1,&out)==CS_MFSV_OK && out.file_id==3);
+    CHECK(s.directory_reads[0]==1 && s.directory_reads[1]==0);
+    CHECK(cs_mfsv_find_matching(&volume,&work,(const uint8_t *)"Fox",3,matching_initial,NULL)==CS_MFSV_OK);
+    CHECK(s.directory_reads[0]==2 && s.directory_reads[1]==1);
+    memset(&out,0xa5,sizeof out);
+    CHECK(cs_mfsv_find(&volume,&work,(const uint8_t *)"Bad",3,&out)==CS_MFSV_NOT_FOUND);
+    CHECK(uniform(&out,sizeof out,0xa5) && s.directory_reads[0]==3 && s.directory_reads[1]==2);
+    s.fail_lba=5;
+    CHECK(cs_mfsv_find(&volume,&work,(const uint8_t *)"Far",3,&out)==CS_MFSV_IO);
+    CHECK(uniform(&out,sizeof out,0xa5) && s.directory_reads[0]==4 && s.directory_reads[1]==3);
+    s.fail_lba=UINT32_MAX;
+    memcpy(s.directory[1]+51,"New",3);
+    CHECK(cs_mfsv_find(&volume,&work,(const uint8_t *)"New",3,&out)==CS_MFSV_OK && out.file_id==4);
+    CHECK(s.directory_reads[0]==5 && s.directory_reads[1]==4);
+    memset(&work,0x7e,sizeof work);
+    s.directory[0][51]='Z';
+    CHECK(cs_mfsv_find(&volume,&work,(const uint8_t *)"Z",1,&out)==CS_MFSV_OK && out.file_id==1);
+    CHECK(s.directory_reads[0]==6 && s.directory_reads[1]==4 && s.directory_reads[2]==0);
+    return 0;
 }
 static int mount_tests(void) {
     source s;cs_block_device d;cs_mfsv_workspace w;
@@ -292,6 +333,6 @@ static int fork_tests(void) {
     return 0;
 }
 int main(void) {
-    if(mount_tests() || directory_tests() || fork_tests())return 1;
+    if(mount_tests() || directory_tests() || search_reads() || fork_tests())return 1;
     printf("MFS volume: %lu checks passed\n",checks);return 0;
 }

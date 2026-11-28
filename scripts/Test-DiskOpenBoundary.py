@@ -15,7 +15,10 @@ labels = import_module("Test-StartupServiceLabels")
 screens = import_module("Test-MacScreenSizeCandidates")
 media = import_module("Test-MfsVolumeMedia")
 build, boot = pair.builder, pair.observer
-PC_REPORT_IMAGE = "4daf25555860785e2c0fe0a2ecc8937de7c79cbd9fbb485e8080bf57d9189bd3"
+PC_REPORT_IMAGES = {
+    "4daf25555860785e2c0fe0a2ecc8937de7c79cbd9fbb485e8080bf57d9189bd3",
+    "257776648c597ad55d40370f6cfc51e3c2c7943c55a4f97dc432fb2852848261",
+}
 
 
 def pc_terminal(exe, runtime, floppy):
@@ -74,6 +77,7 @@ def run(args):
     normal = pair.check_inputs(exe, package, args.qualification_sha256, disk)
     manifest = diag / "a" / "manifest.json"
     probe = json.loads(manifest.read_bytes())
+    pc_image = sha(diag/"installed.img")
     alternate = ["probes/pc286/screen-callback-globals.c" if p == "personality/system1/startup-globals.c"
                  else p for p in normal["pc_sources"]]
     if (sha(seq) != pair.SEQUENCE_EMULATOR or probe["profile"] != "disk-startup-screen-probe" or
@@ -82,7 +86,7 @@ def run(args):
             set(probe["artifacts"]) != {build.ROM, build.INSTALLER} or
             probe["artifacts"][build.ROM] != normal["artifacts"][build.ROM] or
             probe["pc"]["installed_disk_sha256"] == normal["pc"]["installed_disk_sha256"] or
-            probe["pc"]["installed_disk_sha256"] != PC_REPORT_IMAGE or sha(diag/"installed.img") != PC_REPORT_IMAGE):
+            pc_image not in PC_REPORT_IMAGES or probe["pc"]["installed_disk_sha256"] != pc_image):
         raise ValueError("screen callback build, observer or installed diagnostic differs")
     for name, digest in {**probe["artifacts"], "manifest.json": sha(manifest)}.items():
         if any(sha(diag/twin/name) != digest for twin in ("a", "b")):
@@ -142,7 +146,7 @@ def run(args):
     labels.write_json(out/"report.json", dict(status="bounded-observation", checks=checks,
         selected_sha256=sha(disk), sequence_observer_sha256=sha(seq), runner_sha256=sha(Path(__file__)),
         qualification_sha256=args.qualification_sha256, probe_manifest_sha256=sha(manifest),
-        mac_probe_sha256=identities[returning], pc_probe_sha256=PC_REPORT_IMAGE,
+        mac_probe_sha256=identities[returning], pc_probe_sha256=pc_image,
         pc_terminal_observer_sha256=sha(exe), pc_terminal_controls=terminal_controls, pc_terminal_trials=terminal_trials))
     print("Paired PBOpen controls and original-disk trials passed")
 

@@ -9,6 +9,10 @@ drive (1), or mounted startup volume (-1). Read the directory from the
 mounted block device. Fold ASCII case when comparing names. Return
 fnfErr (-43) only after reaching the validated directory end.
 
+During a single lookup, read each visited directory sector once and decode
+its entries from that buffer. Discard the sector identity when the lookup
+ends or fails. A retry must see the current medium and retry any failed read.
+
 Write the signed word at ioResult (+16) and in D0.w. Preserve ioRefNum
 (+24), the upper half of D0, A0, the guest stack and other caller
 registers. On a normal error return set the condition codes from the

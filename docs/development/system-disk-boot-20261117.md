@@ -7,6 +7,13 @@ defines the ROM/installed-286 responsibilities and the four-disk acceptance
 corpus. This receipt retains the earlier selected-System-Disk evidence. Broader
 ROM coverage and other-disk results must not be inferred from those probes.
 
+## November 28 original-disk results
+
+The mounted-file lookup now reads each visited catalog sector once.
+The startup-screen lookup used 43.1% fewer modeled cycles on the Mac and
+30.1% fewer on the installed 286. Both returning diagnostics still
+reached InitResources. [Measurements and screen-size caller evidence](system-disk-directory-20261128.md).
+
 ## November 27 original-disk results
 
 PBOpen can now return a disk-backed file-not-found result on the Mac and

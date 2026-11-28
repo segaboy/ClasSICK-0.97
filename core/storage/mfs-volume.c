@@ -103,8 +103,8 @@ cs_mfsv_result cs_mfsv_mount(const cs_block_device *device,
     out->seal=MFSV_SEAL;return CS_MFSV_OK;
 }
 
-cs_mfsv_result cs_mfsv_directory_next(const cs_mfsv_volume *volume,
-    cs_mfsv_workspace *scratch,cs_mfsv_cursor *cursor,cs_mfs_entry *out)
+static cs_mfsv_result directory_next(const cs_mfsv_volume *volume,cs_mfsv_workspace *scratch,
+    cs_mfsv_cursor *cursor,cs_mfs_entry *out,uint16_t *loaded_block)
 {
     uint16_t block,offset,seen;
     if(!usable(volume) || scratch==NULL || cursor==NULL || out==NULL ||
@@ -120,9 +120,12 @@ cs_mfsv_result cs_mfsv_directory_next(const cs_mfsv_volume *volume,
         cs_mfsv_result read_result;cs_mfs_result decoded;
         uint32_t lba=(uint32_t)volume->info.dir_first+block;
         if(offset==512u){++block;offset=0;continue;}
-        read_result=block_status(cs_block_read(&volume->device,lba,1,
-            scratch->data,sizeof scratch->data,scratch->staging,sizeof scratch->staging));
-        if(read_result!=CS_MFSV_OK)return read_result;
+        if(*loaded_block!=block) {
+            read_result=block_status(cs_block_read(&volume->device,lba,1,
+                scratch->data,sizeof scratch->data,scratch->staging,sizeof scratch->staging));
+            if(read_result!=CS_MFSV_OK)return read_result;
+            *loaded_block=block;
+        }
         if(scratch->data[offset]==0) {
             if(!zero_tail(scratch->data+offset,512u-offset))return CS_MFSV_FORMAT;
             ++block;offset=0;continue;
@@ -138,21 +141,43 @@ cs_mfsv_result cs_mfsv_directory_next(const cs_mfsv_volume *volume,
     cursor->block=block;cursor->offset=0;cursor->seen=seen;return CS_MFSV_END;
 }
 
-cs_mfsv_result cs_mfsv_find(const cs_mfsv_volume *volume,
-    cs_mfsv_workspace *scratch,const uint8_t *name,size_t length,cs_mfs_entry *out)
+cs_mfsv_result cs_mfsv_directory_next(const cs_mfsv_volume *volume,
+    cs_mfsv_workspace *scratch,cs_mfsv_cursor *cursor,cs_mfs_entry *out)
 {
-    cs_mfsv_cursor cursor;cs_mfs_entry candidate;cs_mfsv_result result;size_t i;
-    if(name==NULL || out==NULL || length>255u || (const void *)name==(const void *)out)
+    uint16_t loaded_block=UINT16_MAX;
+    return directory_next(volume,scratch,cursor,out,&loaded_block);
+}
+
+cs_mfsv_result cs_mfsv_find_matching(const cs_mfsv_volume *volume,cs_mfsv_workspace *scratch,
+    const uint8_t *name,size_t length,cs_mfsv_name_match match,cs_mfs_entry *out)
+{
+    cs_mfsv_cursor cursor;cs_mfs_entry candidate;cs_mfsv_result result;
+    uint16_t loaded_block=UINT16_MAX;
+    if(name==NULL || match==NULL || length>255u || (const void *)name==(const void *)out)
         return CS_MFSV_ARGUMENT;
     zero_bytes(&cursor,sizeof cursor);zero_bytes(&candidate,sizeof candidate);
     for(;;) {
-        result=cs_mfsv_directory_next(volume,scratch,&cursor,&candidate);
+        result=directory_next(volume,scratch,&cursor,&candidate,&loaded_block);
         if(result==CS_MFSV_END)return CS_MFSV_NOT_FOUND;
         if(result!=CS_MFSV_OK)return result;
-        if(candidate.name_length!=length)continue;
-        for(i=0;i<length && candidate.name[i]==name[i];++i) { }
-        if(i==length){copy_bytes(out,&candidate,sizeof candidate);return CS_MFSV_OK;}
+        if(candidate.name_length==length && match(name,candidate.name,length)) {
+            if(out!=NULL)copy_bytes(out,&candidate,sizeof candidate);
+            return CS_MFSV_OK;
+        }
     }
+}
+
+static int exact_name(const uint8_t *wanted,const uint8_t *candidate,size_t length)
+{
+    for(size_t i=0;i<length;++i)if(wanted[i]!=candidate[i])return 0;
+    return 1;
+}
+
+cs_mfsv_result cs_mfsv_find(const cs_mfsv_volume *volume,
+    cs_mfsv_workspace *scratch,const uint8_t *name,size_t length,cs_mfs_entry *out)
+{
+    if(out==NULL)return CS_MFSV_ARGUMENT;
+    return cs_mfsv_find_matching(volume,scratch,name,length,exact_name,out);
 }
 
 static cs_mfsv_result fork_fields(const cs_mfsv_volume *volume,const cs_mfs_entry *entry,
