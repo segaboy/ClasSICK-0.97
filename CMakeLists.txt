@@ -3386,6 +3386,21 @@ if(BUILD_TESTING)
     add_test(NAME storage.mfs-volume COMMAND classick_mfs_volume_tests)
 endif()
 
+if(BUILD_TESTING)
+    add_executable(classick_startup_resource_map_tests tests/startup-resource-map.c
+        personality/system1/startup-resource-map.c personality/system1/startup-open.c
+        core/storage/mfs-volume.c core/storage/mfs-read.c core/storage/block-read.c)
+    set_target_properties(classick_startup_resource_map_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(classick_startup_resource_map_tests PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion)
+    endif()
+    if(CLASSICK_SURFACE_SANITIZERS)
+        target_compile_options(classick_startup_resource_map_tests PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+        target_link_options(classick_startup_resource_map_tests PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME system1.startup-resource-map COMMAND classick_startup_resource_map_tests)
+endif()
+
 # SPEC-0116: streamed resource metadata and atomic extraction over MFS.
 if(BUILD_TESTING)
     add_executable(classick_resource_transport_tests tests/resource-transport.c formats/resourcefork/transport.c formats/resourcefork/mfs-transport.c formats/resourcefork/reader.c core/storage/mfs-volume.c core/storage/mfs-read.c core/storage/block-read.c)

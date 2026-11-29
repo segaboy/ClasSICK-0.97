@@ -39,6 +39,9 @@ cs_mfsv_result cs_mfsv_directory_next(const cs_mfsv_volume *volume,
 typedef int (*cs_mfsv_name_match)(const uint8_t *wanted, const uint8_t *candidate, size_t length);
 cs_mfsv_result cs_mfsv_find_matching(const cs_mfsv_volume *volume, cs_mfsv_workspace *scratch,
     const uint8_t *name, size_t length, cs_mfsv_name_match match, cs_mfs_entry *out);
+/* As above, considering only directory entries of the specified file version. */
+cs_mfsv_result cs_mfsv_find_version(const cs_mfsv_volume *volume, cs_mfsv_workspace *scratch,
+    const uint8_t *name, size_t length, uint8_t version, cs_mfsv_name_match match, cs_mfs_entry *out);
 cs_mfsv_result cs_mfsv_find(const cs_mfsv_volume *volume,
     cs_mfsv_workspace *scratch, const uint8_t *name, size_t length,
     cs_mfs_entry *out);

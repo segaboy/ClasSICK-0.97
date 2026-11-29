@@ -148,8 +148,8 @@ cs_mfsv_result cs_mfsv_directory_next(const cs_mfsv_volume *volume,
     return directory_next(volume,scratch,cursor,out,&loaded_block);
 }
 
-cs_mfsv_result cs_mfsv_find_matching(const cs_mfsv_volume *volume,cs_mfsv_workspace *scratch,
-    const uint8_t *name,size_t length,cs_mfsv_name_match match,cs_mfs_entry *out)
+static cs_mfsv_result find_matching(const cs_mfsv_volume *volume,cs_mfsv_workspace *scratch,
+    const uint8_t *name,size_t length,int version,cs_mfsv_name_match match,cs_mfs_entry *out)
 {
     cs_mfsv_cursor cursor;cs_mfs_entry candidate;cs_mfsv_result result;
     uint16_t loaded_block=UINT16_MAX;
@@ -160,11 +160,24 @@ cs_mfsv_result cs_mfsv_find_matching(const cs_mfsv_volume *volume,cs_mfsv_worksp
         result=directory_next(volume,scratch,&cursor,&candidate,&loaded_block);
         if(result==CS_MFSV_END)return CS_MFSV_NOT_FOUND;
         if(result!=CS_MFSV_OK)return result;
-        if(candidate.name_length==length && match(name,candidate.name,length)) {
+        if((version<0 || version==candidate.version) && candidate.name_length==length &&
+           match(name,candidate.name,length)) {
             if(out!=NULL)copy_bytes(out,&candidate,sizeof candidate);
             return CS_MFSV_OK;
         }
     }
+}
+
+cs_mfsv_result cs_mfsv_find_matching(const cs_mfsv_volume *volume,cs_mfsv_workspace *scratch,
+    const uint8_t *name,size_t length,cs_mfsv_name_match match,cs_mfs_entry *out)
+{
+    return find_matching(volume,scratch,name,length,-1,match,out);
+}
+
+cs_mfsv_result cs_mfsv_find_version(const cs_mfsv_volume *volume,cs_mfsv_workspace *scratch,
+    const uint8_t *name,size_t length,uint8_t version,cs_mfsv_name_match match,cs_mfs_entry *out)
+{
+    return find_matching(volume,scratch,name,length,version,match,out);
 }
 
 static int exact_name(const uint8_t *wanted,const uint8_t *candidate,size_t length)

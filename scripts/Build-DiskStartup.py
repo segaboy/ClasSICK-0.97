@@ -38,13 +38,14 @@ M68K_SHA = {
     "objdump": "cd558fa890b6624a7478abdcbbbc882d6db193a34717123c6883215f0f02d390"}
 
 
-def source_hashes(pc_sources=None):
+def source_hashes(pc_sources=None, mac_sources=None):
     pc_sources = PC if pc_sources is None else pc_sources
-    sources = set(pc_sources + MAC + [LINKER_SCRIPT, "platform/pc286/preview-boot.asm",
+    mac_sources = MAC if mac_sources is None else mac_sources
+    sources = set(pc_sources + mac_sources + [LINKER_SCRIPT, "platform/pc286/preview-boot.asm",
         "platform/pc286/preview-install.asm", "scripts/Build-DiskStartup.py",
         "scripts/m68k_windows_toolchain.py", "scripts/Build-PC286PreviewMedia.py",
         "scripts/pc286_loader.py", "scripts/pc286_hard_disk_loader.py", "scripts/pc286-toolchain-lock.json"])
-    pending = list(MAC + pc_sources)
+    pending = list(mac_sources + pc_sources)
     while pending:
         path = ROOT / pending.pop()
         for include in re.findall(r'^\s*#include\s+"([^"]+)"', path.read_text(), re.M):
@@ -55,16 +56,27 @@ def source_hashes(pc_sources=None):
     return {path: sha(ROOT/path) for path in sorted(sources)}
 
 
-def build(m68k_bin, tool, assembler, output, *, screen_probe=False):
+def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_probe=False):
     output = output.resolve()
     if output == ROOT or ROOT in output.parents or output.exists():
         raise ValueError("choose a new output directory outside the repository")
     output.parent.mkdir(parents=True, exist_ok=True)
-    pc_sources = PC
-    if screen_probe:
+    pc_sources, mac_sources = PC, MAC
+    mac_flags = []
+    profile = "disk-startup-developer"
+    if screen_probe or resource_probe:
+        profile = "disk-startup-screen-probe"
         pc_sources = ["probes/pc286/screen-callback-globals.c" if path == "personality/system1/startup-globals.c"
                       else path for path in PC]
-    inputs = source_hashes(pc_sources)
+    if resource_probe:
+        profile = "disk-startup-resource-map-probe"
+        helper = "personality/system1/startup-resource-map.c"
+        pc_sources = ["probes/pc286/init-resources.c" if path == "platform/pc286/disk-startup.c"
+                      else path for path in pc_sources] + [helper]
+        mac_sources = ["probes/mac128k/startup-resource-adapter.c" if path == "platform/mac128k/disk-startup.c"
+                       else path for path in MAC] + [helper, "probes/mac128k/startup-resource-entry.S"]
+        mac_flags = ["-Wl,--wrap=cs_mac_trap_target"]
+    inputs = source_hashes(pc_sources, mac_sources)
     native, identity = inspect(m68k_bin)
     if {k: v["sha256"] for k, v in identity["tools"].items()} != M68K_SHA:
         raise ValueError("m68k tool identity differs")
@@ -88,7 +100,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False):
         elf, raw = work/"mac.elf", work/"mac.bin"
         run(native["gcc"], "-mcpu=68000", "-std=c99", "-Os", "-Wall", "-Wextra", "-Werror",
             "-ffreestanding", "-fno-builtin", "-fstack-usage", "-nostdlib", "-Wl,--build-id=none",
-            "-Wl,-T,"+str(ROOT/LINKER_SCRIPT), *(ROOT/s for s in MAC), "-o", elf)
+            "-Wl,-T,"+str(ROOT/LINKER_SCRIPT), *mac_flags, *(ROOT/s for s in mac_sources), "-o", elf)
         if run(native["nm"], "-u", elf).strip():
             raise ValueError("unresolved Mac import")
         symbols = {s: int(v, 16) for v, s in re.findall(r"^([0-9a-fA-F]+)\s+\w\s+(\S+)$",
@@ -176,14 +188,25 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False):
         base, size = [int(v, 16) for v in bss.groups()]
         if base < binary.stat().st_size:
             raise ValueError("PC BSS overlaps payload")
+        if resource_probe:
+            for field, symbol in (("map_entry_pc", "cs_mac_map_probe_enter"), ("map_success_pc", "cs_mac_map_probe_success"),
+                                  ("map_failure_pc", "cs_mac_map_probe_failure"), ("map_report", "cs_mac_map_probe_report"),
+                                  ("map_buffer", "cs_mac_map_probe_bytes")):
+                service_pcs[field] = symbols[symbol]
+            for field, symbol, extent in (("map_report", "_cs_pc286_resource_summary", 12),
+                                          ("map_buffer", "_cs_pc286_resource_map", 2048)):
+                match = re.search(r"^\s*([0-9a-fA-F]+)[+*]?\s+"+symbol+r"\s*$", text, re.M)
+                if not match or not base <= int(match[1], 16) <= base + size - extent:
+                    raise ValueError("missing resource probe storage: " + symbol)
+                native_pcs[field] = 0x10000 + int(match[1], 16)
         package = media.build_install_media(binary.read_bytes(), int(entry[1], 16), base + size,
                                             assembler, linker, work/"installer")
         shutil.copyfile(work/"installer/install-floppy.img", result/INSTALLER)
-        if source_hashes(pc_sources) != inputs:
+        if source_hashes(pc_sources, mac_sources) != inputs:
             raise ValueError("source inputs changed during build")
-        manifest = dict(profile="disk-startup-screen-probe" if screen_probe else "disk-startup-developer", specification="SPEC-0141",
+        manifest = dict(profile=profile, specification="SPEC-0141",
             artifacts={n: sha(result/n) for n in (ROM, INSTALLER)}, sources=inputs,
-            mac_sources=MAC, pc_sources=pc_sources, m68k_tools=M68K_SHA,
+            mac_sources=mac_sources, pc_sources=pc_sources, m68k_tools=M68K_SHA,
             pc_assembler=package["assembler_sha256"], pc_linker=package["linker_sha256"],
             mac=dict(rom_used=len(image), reset_sp=vectors[0], reset_pc=vectors[1],
                      exception_vectors=list(vectors[2:]), ram_data_start=symbols["__data_start"],

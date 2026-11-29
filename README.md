@@ -61,6 +61,11 @@ System Disk got past its startup-screen lookup and requested InitResources
 on both machines. The normal builds still stop at the screen-size call.
 [Boot trials and developer builds](docs/development/system-disk-open-20261127.md).
 
+On November 29 both diagnostics read the full 1,612-byte System resource
+map from the supplied disk on three cold starts each. Returning a usable
+file reference to the disk and implementing the normal screen-size call
+remain open. [Results on both targets](docs/development/system-disk-resource-map-20261129.md).
+
 Published 2026-11-17: [ROM 0.4.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/rom-v0.4.0-alpha.1) and [native 286 PC Preview 0.2.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/pc-v0.2.0-alpha.1).
 The paired experimental interactive-window release includes both targets,
 corresponding source, checksums, screenshots, GIF and video. All 16 public

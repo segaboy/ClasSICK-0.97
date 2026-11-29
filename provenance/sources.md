@@ -5329,3 +5329,9 @@ cursor handlers.
 The [published File Manager interface](records/SRC-0633-startup-open.md)
 defines the name comparison, the parameter block and the access path
 returned on a successful data-fork open.
+
+## SRC-0634 - Resource Manager startup and the resource file map
+
+The [published Resource Manager chapter](records/SRC-0634-startup-resource-map.md)
+identifies the System file name, the guest map handle and the file
+reference number that InitResources returns to its caller.

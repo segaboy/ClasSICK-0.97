@@ -7,6 +7,13 @@ defines the ROM/installed-286 responsibilities and the four-disk acceptance
 corpus. This receipt retains the earlier selected-System-Disk evidence. Broader
 ROM coverage and other-disk results must not be inferred from those probes.
 
+## November 29 original-disk results
+
+At the original disk's InitResources call, the returning diagnostics
+loaded the entire 1,612-byte System resource map on both machines.
+The normal builds still stop earlier in startup. [Qualification and
+remaining guest-visible work](system-disk-resource-map-20261129.md).
+
 ## November 28 original-disk results
 
 The mounted-file lookup now reads each visited catalog sector once.
