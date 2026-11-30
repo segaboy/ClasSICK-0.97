@@ -128,6 +128,8 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             ("new_ptr_failure_pc", "cs_mac_new_ptr_failure"),
             ("mount_vol_pc", "cs_mac_mount_vol"),
             ("open_pc", "cs_mac_open"),
+            ("open_resource_pc", "cs_mac_open_rf"),
+            ("get_eof_pc", "cs_mac_get_eof"),
             ("open_not_found_pc", "cs_mac_open_not_found"),
             ("mount_vol_success_pc", "cs_mac_mount_vol_success"),
             ("mount_vol_failure_pc", "cs_mac_mount_vol_failure"),
@@ -168,7 +170,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
         text = mapping.read_text()
         entry = re.search(r"Entry point address:\s*([0-9a-fA-F]+)", text)
         native_pcs = {}
-        for field, name in (("startup_step_pc", "cs_s1_banked_file_step_"),
+        for field, name in (("startup_step_pc", "cs_s1_banked_fork_step_"),
                             ("open_pc", "cs_pc286_startup_open_"),
                             ("open_not_found_pc", "cs_pc286_open_not_found_"),
                             ("block_move_pc", "cs_pc286_startup_block_move_"),
@@ -193,7 +195,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
                                   ("map_failure_pc", "cs_mac_map_probe_failure"), ("map_report", "cs_mac_map_probe_report"),
                                   ("map_buffer", "cs_mac_map_probe_bytes")):
                 service_pcs[field] = symbols[symbol]
-            for field, symbol, extent in (("map_report", "_cs_pc286_resource_summary", 12),
+            for field, symbol, extent in (("map_report", "_cs_pc286_resource_summary", 16),
                                           ("map_buffer", "_cs_pc286_resource_map", 2048)):
                 match = re.search(r"^\s*([0-9a-fA-F]+)[+*]?\s+"+symbol+r"\s*$", text, re.M)
                 if not match or not base <= int(match[1], 16) <= base + size - extent:

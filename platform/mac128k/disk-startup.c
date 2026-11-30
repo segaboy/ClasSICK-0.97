@@ -19,6 +19,9 @@ static cs_startup_heap heap;
 static cs_mac_startup_floppy floppy;
 static cs_block_device disk;
 static cs_mfsv_volume volume;
+static cs_startup_fork_slot resource_fork;
+/* Synchronous callers hold the masked IWM service until lookup completes. */
+static cs_mfs_entry fork_candidate;
 static uint32_t online_vcb;
 static cs_mfsv_workspace mount_work __attribute__((section(".mount_work"), aligned(2)));
 
@@ -31,6 +34,7 @@ extern void cs_mac_new_ptr_sys(void);
 extern void cs_mac_new_ptr_sys_clear(void);
 extern void cs_mac_mount_vol(void);
 extern void cs_mac_open(void);
+extern void cs_mac_open_rf(void), cs_mac_get_eof(void);
 extern void cs_mac_block_move(void);
 extern void cs_mac_hide_cursor(void), cs_mac_show_cursor(void);
 extern void cs_mac_hide_cursor_level(void), cs_mac_show_cursor_level(void);
@@ -68,6 +72,8 @@ uint32_t cs_mac_trap_target(uint32_t word)
         return word==0xa146u || word==0xa046u?target:0;
     if(target==phase.traps.config.set_token)return word==0xa047u?target:0;
     if(target==(uint32_t)(uintptr_t)cs_mac_open)return word==0xa000u?target:0;
+    if(target==(uint32_t)(uintptr_t)cs_mac_open_rf)return word==0xa00au?target:0;
+    if(target==(uint32_t)(uintptr_t)cs_mac_get_eof)return word==0xa011u?target:0;
     if(target==(uint32_t)(uintptr_t)cs_mac_mount_vol)return word==0xa00fu?target:0;
     if(target==(uint32_t)(uintptr_t)cs_mac_block_move)return word==0xa02eu?target:0;
     return target>=phase.traps.config.ram_begin && target<phase.traps.config.ram_end?target:0;
@@ -87,14 +93,21 @@ static int file_ram_span(uint32_t logical, unsigned bytes, uint32_t stack_low, u
         (!online_vcb || !overlaps(at, end, online_vcb, online_vcb + CS_STARTUP_MOUNT_BYTES));
 }
 
+static uint32_t file_parameter(uint32_t logical, unsigned size, uint32_t low, uint32_t high)
+{
+    uint32_t pb = logical & UINT32_C(0x1ffff);
+    if ((pb & 1u) || pb < 0x828 || !file_ram_span(logical, size, low, high))
+        return 0;
+    return pb;
+}
+
 /* The assembly wrapper supplies the canonical, exclusive guest return span
  * and moves to its own stack before reading guest parameters or disk media. */
 int32_t cs_mac_mount_request(uint32_t parameter, uint32_t stack_low, uint32_t stack_high)
 {
     const uint32_t fault = UINT32_C(0x10000);
-    uint32_t pb = parameter & UINT32_C(0x1ffff);
-    if ((pb & 1u) || pb < 0x828 || !file_ram_span(parameter, 24, stack_low, stack_high))
-        return fault;
+    uint32_t pb = file_parameter(parameter, 24, stack_low, stack_high);
+    if (!pb) return fault;
     volatile int16_t *result = (volatile int16_t *)(uintptr_t)(pb + 16);
     volatile int16_t *vref = (volatile int16_t *)(uintptr_t)(pb + 22);
     int16_t status = cs_startup_mount_read(&disk, &mount_work, &volume, *vref, online_vcb);
@@ -128,10 +141,14 @@ int32_t cs_mac_mount_request(uint32_t parameter, uint32_t stack_low, uint32_t st
     return status;
 }
 
-int32_t cs_mac_open_request(uint32_t parameter, uint32_t stack_low, uint32_t stack_high)
+int32_t cs_mac_open_request(uint32_t parameter, uint32_t stack_low, uint32_t stack_high,
+                            uint32_t open_resource)
 {
-    uint32_t pb = parameter & UINT32_C(0x1ffff);
-    if ((pb & 1u) || pb < 0x828 || !file_ram_span(parameter, 32, stack_low, stack_high))
+    uint32_t pb = file_parameter(parameter, 32, stack_low, stack_high);
+    if (!pb) return CS_STARTUP_OPEN_DEFER;
+    /* A non-nil ioMisc selects a caller-supplied 524-byte access-path buffer.
+     * This read-only resource-fork path uses the shared volume buffer. */
+    if (open_resource && *(const volatile uint32_t *)(uintptr_t)(pb + 28))
         return CS_STARTUP_OPEN_DEFER;
 
     uint32_t logical_name = *(const volatile uint32_t *)(uintptr_t)(pb + 18);
@@ -144,8 +161,31 @@ int32_t cs_mac_open_request(uint32_t parameter, uint32_t stack_low, uint32_t sta
 
     const uint8_t *fields = (const uint8_t *)(uintptr_t)pb;
     int16_t vref = *(const volatile int16_t *)(uintptr_t)(pb + 22);
-    int32_t status = cs_startup_open_lookup(online_vcb ? &volume : NULL, &mount_work,
-                                            name + 1, length, vref, fields[26], fields[27]);
+    const cs_mfsv_volume *mounted = online_vcb ? &volume : NULL;
+    int32_t status;
+    if (open_resource) {
+        status = cs_startup_open_resource(&resource_fork, mounted, &mount_work, name + 1,
+                                          length, vref, fields[26], fields[27], &fork_candidate);
+        if (!status)
+            *(volatile uint16_t *)(uintptr_t)(pb + 24) = resource_fork.reference;
+    } else {
+        status = cs_startup_open_lookup(mounted, &mount_work, name + 1,
+                                        length, vref, fields[26], fields[27]);
+    }
+    if (status != CS_STARTUP_OPEN_DEFER)
+        *(volatile int16_t *)(uintptr_t)(pb + 16) = (int16_t)status;
+    return status;
+}
+
+int32_t cs_mac_get_eof_request(uint32_t parameter, uint32_t stack_low, uint32_t stack_high)
+{
+    uint32_t pb = file_parameter(parameter, 32, stack_low, stack_high);
+    uint32_t length;
+    if (!pb) return CS_STARTUP_OPEN_DEFER;
+    uint16_t ref = *(const volatile uint16_t *)(uintptr_t)(pb + 24);
+    int32_t status = cs_startup_fork_eof(&resource_fork, ref, &length);
+    if (!status)
+        *(volatile uint32_t *)(uintptr_t)(pb + 28) = length;
     if (status != CS_STARTUP_OPEN_DEFER)
         *(volatile int16_t *)(uintptr_t)(pb + 16) = (int16_t)status;
     return status;
@@ -205,6 +245,8 @@ int cs_mac_load_startup_disk(void)
     cs_mac_cursor_level = -1;
     return cs_trap_init(&phase.traps,&config)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0,(uint32_t)(uintptr_t)cs_mac_open)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x0a,(uint32_t)(uintptr_t)cs_mac_open_rf)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x11,(uint32_t)(uintptr_t)cs_mac_get_eof)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1e,(uint32_t)(uintptr_t)cs_mac_new_ptr)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x0f,(uint32_t)(uintptr_t)cs_mac_mount_vol)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x2e,(uint32_t)(uintptr_t)cs_mac_block_move)==CS_TRAP_OK &&

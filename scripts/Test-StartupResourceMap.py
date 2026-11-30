@@ -67,7 +67,7 @@ def observe(exe, machine, runtime, floppy, layout, expected, *, authored_map=Non
     if read_error:
         # LBA 28 is the second, noncontiguous allocation block of the map.
         options.extend(["--fail-floppy-read", "0:1:14"] if pc else ["--mac-floppy-bad-checksum", "2:4"])
-    sizes = [(layout["map_report"], 12)]
+    sizes = [(layout["map_report"], 16)]
     if authored_map is not None:
         for at in range(0, len(authored_map), 256):
             sizes.append((layout["map_buffer"] + at, min(256, len(authored_map)-at)))
@@ -86,7 +86,9 @@ def observe(exe, machine, runtime, floppy, layout, expected, *, authored_map=Non
     if len(records) != len(sizes) or any(rec["address"] != addr or len(rec["bytes"]) != 2*n
                                          for rec, (addr,n) in zip(records, sizes)):
         raise ValueError("unexpected probe field extent")
-    status, fork_bytes, map_bytes = struct.unpack(("<" if pc else ">")+"3I", bytes.fromhex(records[0]["bytes"]))
+    status, fork_bytes, map_bytes, reference = struct.unpack(("<" if pc else ">")+"4I", bytes.fromhex(records[0]["bytes"]))
+    if (expected == 0 and not 0 < reference <= 32767) or (expected != 0 and reference != 0):
+        raise ValueError(f"{machine} unexpected resource fork reference {reference}")
     if expected != 0:
         if (status, fork_bytes, map_bytes) != (expected or 0, 0, 0):
             raise ValueError(f"{machine} unexpected refusal fields {(status, fork_bytes, map_bytes)}")
@@ -95,7 +97,7 @@ def observe(exe, machine, runtime, floppy, layout, expected, *, authored_map=Non
     if authored_map is not None and b"".join(bytes.fromhex(r["bytes"]) for r in records[1:]) != authored_map:
         raise ValueError(f"{machine} did not load the complete authored map")
     return dict(outcome="unrelated-stop" if expected is None else "refusal" if expected else "map-read",
-                status=status, fork_bytes=fork_bytes, map_bytes=map_bytes, cycles=row["cycles"])
+                status=status, fork_bytes=fork_bytes, map_bytes=map_bytes, reference=reference, cycles=row["cycles"])
 
 
 def run(args):

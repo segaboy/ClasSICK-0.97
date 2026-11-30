@@ -128,6 +128,26 @@ static int wide_offset(void)
 }
 int main(void)
 {
+    cs_startup_fork_slot slot = {0};
+    cs_mfs_entry scratch_entry;
+    uint32_t eof = 0xbad0cafe;
+    CHECK(!fixture());
+    CHECK(cs_startup_fork_eof(&slot, 0, &eof) == -51 && eof == 0xbad0cafe);
+    fail_lba = 8;
+    CHECK(cs_startup_resource_map_open(&volume,&work,wanted,6,map,sizeof map,staging,sizeof staging,
+        &descriptor,&slot) == CS_MFSV_IO && !slot.reference && !slot.entry.file_id);
+    fail_lba = UINT16_MAX;
+    CHECK(cs_startup_resource_map_open(&volume,&work,wanted,6,map,sizeof map,staging,sizeof staging,
+        &descriptor,&slot) == CS_MFSV_OK);
+    CHECK(slot.reference && slot.entry.file_id == descriptor.file_id);
+    CHECK(cs_startup_fork_eof(&slot, slot.reference, &eof) == 0 && eof == FILE_BYTES);
+    CHECK(cs_startup_open_resource(&slot,&volume,&work,wanted,6,0,0,1,&scratch_entry) == CS_STARTUP_OPEN_DEFER);
+    CHECK(cs_startup_resource_map_open(&volume,&work,wanted,6,map,sizeof map,staging,sizeof staging,
+        &descriptor,&slot) == CS_MFSV_ARGUMENT && slot.entry.file_id == 12);
+    slot.reference = 0;
+    CHECK(cs_startup_open_resource(&slot,&volume,&work,wanted,6,0,0,2,&scratch_entry) == CS_STARTUP_OPEN_DEFER);
+    CHECK(cs_startup_open_resource(&slot,&volume,&work,wanted,6,0,0,1,&scratch_entry) == 0);
+    CHECK(slot.reference && slot.entry.file_id == 12);
     CHECK(!wide_offset());
     CHECK(!fixture());CHECK(read_map()==CS_MFSV_OK);CHECK(!published());
     CHECK(reads[6]==1 && reads[7]==1 && reads[10]==1 && reads[8]==1);

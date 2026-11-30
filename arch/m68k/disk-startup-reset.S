@@ -274,9 +274,9 @@ cs_mac_new_ptr_failure:
     move.w cs_mac_memory_error,%d0
     rts
 
-    /* Both synchronous file services use the private IWM stack. Pass the
+    /* Synchronous file services use the private IWM stack. Pass the
        exact live guest return span so their parameter writes cannot alias it. */
-    .macro file_request routine
+    .macro file_request routine, selector
     move.w %sr,-(%sp)
     ori.w #0x0700,%sr           /* IWM reads require masked interrupts. */
     movem.l %d0-%d1/%a0-%a1,-(%sp)
@@ -302,11 +302,17 @@ cs_mac_new_ptr_failure:
     movea.l %sp,%a1
     lea __mount_stack_top,%sp
     move.l %a1,-(%sp)           /* Original stack and active guest return span. */
+    .ifnb \selector
+    move.l #\selector,-(%sp)
+    .endif
     move.l %d1,-(%sp)
     move.l %d0,-(%sp)
     move.l %a0,-(%sp)
     jsr \routine
     lea 12(%sp),%sp
+    .ifnb \selector
+    addq.l #4,%sp
+    .endif
     movea.l (%sp)+,%a1
     movea.l %a1,%sp
     cmpi.l #0x10000,%d0
@@ -333,14 +339,14 @@ cs_mac_mount_vol_failure:
 
     .global cs_mac_open
 cs_mac_open:
-    file_request cs_mac_open_request
+    file_request cs_mac_open_request,0
     cmpi.w #-43,%d0
-    bne.s .Lopen_error
+    bne.s .Lfile_status
     .global cs_mac_open_not_found
 cs_mac_open_not_found:
     move.w #-43,2(%sp)          /* Only replace the saved low word of D0. */
     bra.s .Lopen_restore
-.Lopen_error:
+.Lfile_status:
     move.w %d0,2(%sp)
 .Lopen_restore:
     movem.l (%sp)+,%d0-%d1/%a0-%a1
@@ -349,6 +355,14 @@ cs_mac_open_not_found:
     .global cs_mac_open_return
 cs_mac_open_return:
     rts
+
+    .global cs_mac_open_rf,cs_mac_get_eof
+cs_mac_open_rf:
+    file_request cs_mac_open_request,1
+    bra.w .Lfile_status
+cs_mac_get_eof:
+    file_request cs_mac_get_eof_request
+    bra.w .Lfile_status
 
     /* D0 has a validated positive count. D2/D3 delimit this invocation's
        physical stack. Canonicalize both RAM operands before choosing the

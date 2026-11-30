@@ -45,3 +45,55 @@ int32_t cs_startup_open_lookup(const cs_mfsv_volume *volume, cs_mfsv_workspace *
     if(result==CS_MFSV_FORMAT || result==CS_MFSV_CHAIN)return -60; /* badMDBErr */
     return -36; /* ioErr */
 }
+
+cs_mfsv_result cs_startup_find_resource_fork(const cs_mfsv_volume *volume,
+    cs_mfsv_workspace *scratch, const uint8_t *name, size_t length, cs_mfs_entry *out)
+{
+    if (!out) return CS_MFSV_ARGUMENT;
+    if (cs_startup_file_name_status(name, length, 0)) return CS_MFSV_UNAVAILABLE;
+    cs_mfsv_result result = cs_mfsv_find_version(volume, scratch, name, length, 0,
+                                                  cs_startup_possible_name, out);
+    if (result != CS_MFSV_OK) return result;
+    for (size_t i = 0; i < out->name_length; ++i)
+        if (out->name[i] >= 0x80) return CS_MFSV_UNAVAILABLE;
+    return CS_MFSV_OK;
+}
+
+void cs_startup_bind_resource_fork(cs_startup_fork_slot *slot, const cs_mfs_entry *entry)
+{
+    /* The first FCB follows the two-byte table length. The startup profile
+     * admits one live reference and never reassigns it while it is in use. */
+    if (&slot->entry != entry) {
+        for (size_t i = 0; i < sizeof *entry; ++i)
+            ((uint8_t *)&slot->entry)[i] = ((const uint8_t *)entry)[i];
+    }
+    slot->reference = 2;
+}
+
+int32_t cs_startup_open_resource(cs_startup_fork_slot *slot, const cs_mfsv_volume *volume,
+    cs_mfsv_workspace *scratch, const uint8_t *name, unsigned length,
+    int16_t vref, uint8_t version, uint8_t permission, cs_mfs_entry *candidate)
+{
+    int32_t status = cs_startup_file_name_status(name, length, version);
+    if (status) return status;
+    if (!volume || (vref != 0 && vref != 1 && vref != CS_STARTUP_VOLUME_REF)) return -35;
+    if (permission > 3) return -50;
+    if (!slot || !scratch || !candidate || slot->reference || permission != 1) return CS_STARTUP_OPEN_DEFER;
+
+    cs_mfsv_result result = cs_startup_find_resource_fork(volume, scratch, name, length, candidate);
+    if (result == CS_MFSV_OK) result = cs_mfsv_fork_validate(volume, candidate, CS_MFSV_RESOURCE);
+    if (result == CS_MFSV_NOT_FOUND) return -43;
+    if (result == CS_MFSV_FORMAT || result == CS_MFSV_CHAIN) return -60;
+    if (result == CS_MFSV_UNAVAILABLE || result == CS_MFSV_ARGUMENT) return CS_STARTUP_OPEN_DEFER;
+    if (result != CS_MFSV_OK) return -36;
+    cs_startup_bind_resource_fork(slot, candidate);
+    return 0;
+}
+
+int32_t cs_startup_fork_eof(const cs_startup_fork_slot *slot, uint16_t reference, uint32_t *length)
+{
+    if (!slot || !length) return CS_STARTUP_OPEN_DEFER;
+    if (!reference || reference != slot->reference) return -51; /* rfNumErr */
+    *length = slot->entry.resource_logical;
+    return 0;
+}

@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Dean Howell. */
 #ifndef CLASSICK_SYSTEM1_STARTUP_RESOURCE_MAP_H
 #define CLASSICK_SYSTEM1_STARTUP_RESOURCE_MAP_H
-#include "../../core/storage/mfs-volume.h"
+#include "startup-open.h"
 
 typedef struct {
     uint32_t file_id, fork_length;
@@ -16,9 +16,14 @@ typedef struct {
  * On success, map contains exactly map_length raw bytes; no resource data or
  * in-memory links are installed. Failure preserves map and out. Work, staging
  * and provider state can change. UNAVAILABLE includes unresolved collation.
- * Entries with other versions are skipped. */
+ * Entries with other versions are skipped. An optional free slot, disjoint
+ * from all other arguments, binds the same fork only when the map is ready. */
 cs_mfsv_result cs_startup_resource_map_read(const cs_mfsv_volume *volume,
     cs_mfsv_workspace *work, const uint8_t *name, size_t name_length,
     uint8_t *map, size_t map_capacity, uint8_t *staging, size_t staging_capacity,
     cs_startup_resource_map *out);
+cs_mfsv_result cs_startup_resource_map_open(const cs_mfsv_volume *volume,
+    cs_mfsv_workspace *work, const uint8_t *name, size_t name_length,
+    uint8_t *map, size_t map_capacity, uint8_t *staging, size_t staging_capacity,
+    cs_startup_resource_map *out, cs_startup_fork_slot *slot);
 #endif

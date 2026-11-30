@@ -15,6 +15,7 @@ static cs_m68k_bus_backend ram_bus;
 static cs_trap_frame cpu;
 static cs_pc286_floppy floppy;
 static cs_block_device disk;
+static cs_startup_fork_slot resource_fork;
 /* The loader zeroes BSS. Only the active union member lives past startup. */
 static union {
     struct {
@@ -334,45 +335,76 @@ void cs_pc286_open_not_found(uint32_t pb)
     store_word(pb+16,(uint16_t)-43);
 }
 
+/* Read already-admitted canonical guest RAM. Re-select the bank for each
+ * byte so a PB or name can straddle a native 32 KiB bank boundary. */
+static uint16_t load_word(uint32_t at)
+{
+    return (uint16_t)(((uint16_t)*bank_address(at)<<8)|*bank_address(at+1));
+}
+static uint32_t load_long(uint32_t at)
+{
+    return ((uint32_t)load_word(at)<<16)|load_word(at+2);
+}
+
 cs_m68k_result cs_pc286_startup_open(const cs_trap_frame *before,cs_trap_frame *next,
     cs_m68k_bus_report *report,uint32_t scratch,const cs_m68k_guard *guard)
 {
-    uint32_t logical=before->a[0],name_at,vref,mode,length;
-    uint8_t name[255];
+    uint32_t logical=before->a[0],pb=logical&0x1ffffUL,eof=0;
+    uint16_t word=report->cpu.word;
+    cs_startup_fork_slot candidate;
     cs_m68k_guard_event event;
-    event.word=report->cpu.word;event.before=before;event.proposed=next;
-    if((logical&1) || (logical&0x1ffffUL)<0x828u || !open_span(logical,32,scratch))
+    int32_t code;
+    event.word=word;event.before=before;event.proposed=next;
+    if((logical&1) || pb<0x828u || !open_span(logical,32,scratch))
         return CS_M68K_POLICY;
-    cs_m68k_result status=service_access(report,guard,&event,CS_M68K_GUARD_READ,logical+18,10);
+    cs_m68k_result status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+16,2);
     if(status!=CS_M68K_OK)return status;
-    const cs_m68k_bus_backend *bus=&backend.scalar;
-    report->memory=bus->read(bus->context,logical+18,4,CS_GUEST_READ,&name_at);
-    if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
-    report->memory=bus->read(bus->context,logical+22,2,CS_GUEST_READ,&vref);
-    if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
-    report->memory=bus->read(bus->context,logical+26,2,CS_GUEST_READ,&mode);
-    if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
-    if(!open_span(name_at,1,scratch))return CS_M68K_POLICY;
-    status=service_access(report,guard,&event,CS_M68K_GUARD_READ,name_at,1);
-    if(status!=CS_M68K_OK)return status;
-    report->memory=bus->read(bus->context,name_at,1,CS_GUEST_READ,&length);
-    if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
-    if(!open_span(name_at,(unsigned)length+1u,scratch))return CS_M68K_POLICY;
-    if(length){
-        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,name_at+1,length);
+    if(word==0xa011u){
+        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,logical+24,2);
         if(status!=CS_M68K_OK)return status;
-        uint32_t canonical=name_at&0x1ffffUL;
-        for(unsigned i=0;i<(unsigned)length;++i)name[i]=*bank_address(canonical+1u+i);
+        code=cs_startup_fork_eof(&resource_fork,load_word(pb+24),&eof);
+    }else{
+        uint8_t name[255];
+        int open_rf=word==0xa00au;
+        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,logical+18,open_rf?14:10);
+        if(status!=CS_M68K_OK)return status;
+        if(open_rf && load_long(pb+28)!=0)return CS_M68K_POLICY;
+        uint32_t name_at=load_long(pb+18),canonical=name_at&0x1ffffUL;
+        if(!open_span(name_at,1,scratch))return CS_M68K_POLICY;
+        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,name_at,1);
+        if(status!=CS_M68K_OK)return status;
+        unsigned length=*bank_address(canonical);
+        if(!open_span(name_at,length+1u,scratch))return CS_M68K_POLICY;
+        if(length){
+            status=service_access(report,guard,&event,CS_M68K_GUARD_READ,name_at+1,length);
+            if(status!=CS_M68K_OK)return status;
+            for(unsigned i=0;i<length;++i)name[i]=*bank_address(canonical+1u+i);
+        }
+        int16_t vref=(int16_t)load_word(pb+22);
+        uint16_t mode=load_word(pb+26);
+        const cs_mfsv_volume *volume=phase.running.online_vcb?&phase.running.volume:NULL;
+        if(open_rf){
+            candidate.reference=resource_fork.reference;
+            code=cs_startup_open_resource(&candidate,volume,&phase.running.workspace,name,length,vref,
+                                          (uint8_t)(mode>>8),(uint8_t)mode,&candidate.entry);
+        }else{
+            code=cs_startup_open_lookup(volume,&phase.running.workspace,name,length,vref,
+                                        (uint8_t)(mode>>8),(uint8_t)mode);
+        }
     }
-    status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+16,2);
-    if(status!=CS_M68K_OK)return status;
-    int32_t code=cs_startup_open_lookup(phase.running.online_vcb?&phase.running.volume:NULL,
-        &phase.running.workspace,name,(unsigned)length,(int16_t)vref,(uint8_t)(mode>>8),(uint8_t)mode);
     if(code==CS_STARTUP_OPEN_DEFER)return CS_M68K_POLICY;
+    if(code==0 && word!=0xa000u){
+        int query=word==0xa011u;
+        status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+(query?28:24),query?4:2);
+        if(status!=CS_M68K_OK)return status;
+    }
     result_word(before,next,(uint16_t)code);
     event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
     if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
-    uint32_t pb=logical&0x1ffffUL;
+    if(code==0 && word!=0xa000u){
+        if(word==0xa011u)store_long(pb+28,eof);
+        else{resource_fork=candidate;store_word(pb+24,resource_fork.reference);}
+    }
     if(code==-43)cs_pc286_open_not_found(pb);
     else store_word(pb+16,(uint16_t)code);
     store_return(scratch,next);
@@ -452,6 +484,8 @@ void start(void)
     store_word(CS_S1_CURSOR_STATE,0xffffu);
     if(cs_trap_init(&phase.running.traps,&directory)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0,CS_S1_STARTUP_OPEN_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x0a,CS_S1_STARTUP_OPEN_RF_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x11,CS_S1_STARTUP_GET_EOF_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x1e,CS_S1_STARTUP_NEW_PTR_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,15,CS_S1_STARTUP_MOUNT_VOL_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x2e,CS_S1_STARTUP_BLOCK_MOVE_TOKEN)!=CS_TRAP_OK ||
@@ -463,7 +497,7 @@ void start(void)
     for(unsigned i=0;i<sizeof phase.running.patches;++i)state[i]=0;
     cpu.pc=0x8002;cpu.a[0]=0x8000;cpu.a[7]=0x7800;cpu.sr=0x2700;
     for(;;)
-        if(cs_s1_banked_file_step(&backend,&phase.running.traps,&cpu,&report,&stack,&guard,
+        if(cs_s1_banked_fork_step(&backend,&phase.running.traps,&cpu,&report,&stack,&guard,
                 &phase.running.patches,cs_pc286_startup_new_ptr,cs_pc286_startup_mount_vol,
                 cs_pc286_startup_block_move,cs_pc286_startup_open)!=CS_M68K_OK)fail(0xd2);
 }

@@ -15,4 +15,22 @@ int cs_startup_possible_name(const uint8_t *wanted, const uint8_t *candidate, si
 
 int32_t cs_startup_open_lookup(const cs_mfsv_volume *volume, cs_mfsv_workspace *scratch,
     const uint8_t *name, unsigned length, int16_t vref, uint8_t version, uint8_t permission);
+
+/* One read-only resource fork on the stable mounted startup volume.
+ * A zero reference means the slot is free. A failed open preserves the slot.
+ * The final open argument is native scratch. Callers serialize access
+ * and keep it disjoint from live slots. A speculative slot may supply
+ * its own inactive entry if its contents can be discarded on failure. */
+typedef struct {
+    uint16_t reference;
+    cs_mfs_entry entry;
+} cs_startup_fork_slot;
+
+cs_mfsv_result cs_startup_find_resource_fork(const cs_mfsv_volume *volume,
+    cs_mfsv_workspace *scratch, const uint8_t *name, size_t length, cs_mfs_entry *out);
+void cs_startup_bind_resource_fork(cs_startup_fork_slot *slot, const cs_mfs_entry *entry);
+int32_t cs_startup_open_resource(cs_startup_fork_slot *slot, const cs_mfsv_volume *volume,
+    cs_mfsv_workspace *scratch, const uint8_t *name, unsigned length,
+    int16_t vref, uint8_t version, uint8_t permission, cs_mfs_entry *candidate);
+int32_t cs_startup_fork_eof(const cs_startup_fork_slot *slot, uint16_t reference, uint32_t *length);
 #endif

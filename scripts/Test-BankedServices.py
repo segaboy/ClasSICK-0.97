@@ -143,7 +143,7 @@ def main():
             for index, source in enumerate([service, *NATIVE[1:]]):
                 obj = out / (name + "-" + str(index) + ".obj")
                 objects.append(obj)
-                flags = ["-zq", "-2", "-ms", "-zl", "-s", optimization if index == 0 else "-os",
+                flags = ["-zq", "-2", "-ms", "-zm", "-zl", "-s", optimization if index == 0 else "-os",
                          "-zastd=c99", "-we", "-dCS_C16_REQUIRE_16BIT", "-i=" + str(tool / "h"), "-i=" + str(SERVICE.parent)]
                 run([tool / "binnt64/wcc.exe", *flags, "-fo=" + str(obj), source], name + "-" + str(index) + "-compile")
                 metadata = run([tool / "binnt64/dmpobj.exe", obj], name + "-" + str(index) + "-metadata")
@@ -151,7 +151,10 @@ def main():
                     raise ValueError("not an 80286 USE16 object")
                 object_rows.append({"source": str(source), "sha256": sha(obj)})
             binary, mapfile = out / (name + ".bin"), out / (name + ".map")
+            # Link the actual legacy entry points and their transitive dependencies
+            # into the four-track image, as the installer does for its own profile.
             run([tool / "binnt64/wlink.exe", "format", "raw", "bin", "option", "start=start_", "option", "nodefaultlibs",
+                 "option", "eliminate",
                  "option", "map=" + str(mapfile), "name", binary, "file", ",".join(str(item) for item in objects)], name + "-link")
             linked = mapfile.read_text(encoding="utf-8", errors="replace")
             entry = re.search(r"Entry point address:\s*([0-9a-fA-F]+)", linked)

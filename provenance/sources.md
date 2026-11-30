@@ -5335,3 +5335,8 @@ returned on a successful data-fork open.
 The [published Resource Manager chapter](records/SRC-0634-startup-resource-map.md)
 identifies the System file name, the guest map handle and the file
 reference number that InitResources returns to its caller.
+
+## SRC-0635 - Read-only resource fork access and logical EOF
+
+The [published File Manager interface](records/SRC-0635-startup-fork-reference.md)
+defines the open resource fork's reference and querying its logical length.
