@@ -126,8 +126,59 @@ static int wide_offset(void)
     }
     return 0;
 }
+static int map_plan(void)
+{
+    uint8_t raw[96], before[sizeof raw];
+    cs_startup_resource_map info = {12, 70100, 256, 65536, 70000, sizeof raw};
+    cs_startup_heap heap;
+    uint32_t handle = 0xfeedbeef;
+    memset(raw, 0, sizeof raw);
+    memset(raw, 0xbb, 22); /* On-disk reserved bytes have no pointer authority. */
+    word(raw+24,28); word(raw+26,78); word(raw+28,0);
+    memcpy(raw+30,"TEST",4); word(raw+34,1); word(raw+36,10);
+    word(raw+40,0xffff); word(raw+52,0);
+    raw[43]=0; raw[44]=0xfe; raw[45]=0;
+    memset(raw+46,0xa5,4); memset(raw+58,0xc6,4);
+    raw[78]=4; memcpy(raw+79,"Name",4);
+    cs_startup_heap_init(&heap);
+    cs_startup_heap original=heap;
+    for (unsigned bad=0; bad<8; ++bad) {
+        uint8_t altered[sizeof raw];
+        memcpy(altered,raw,sizeof raw);
+        switch (bad) {
+        case 0: word(altered+24,0xffff); break;
+        case 1: word(altered+28,4095); break;
+        case 2: word(altered+36,8); break;
+        case 3: word(altered+34,4); break;
+        case 4: altered[78]=255; break;
+        case 5: altered[55]=0xff; break;
+        case 6: altered[54]=4; break;    /* Late preload. */
+        case 7: altered[54]=0x80; break; /* Cross-file reference. */
+        }
+        memcpy(before,altered,sizeof before);
+        CHECK(cs_startup_map_plan(&heap,&info,2,altered,sizeof altered,&handle) ==
+              (bad<6 ? CS_MFSV_FORMAT : CS_MFSV_UNAVAILABLE));
+        CHECK(!memcmp(before,altered,sizeof before) && handle==0xfeedbeef);
+        CHECK(!memcmp(&heap,&original,sizeof heap));
+    }
+    heap.system_next=CS_STARTUP_APP_ZONE-4;
+    memcpy(before,raw,sizeof before);
+    CHECK(cs_startup_map_plan(&heap,&info,2,raw,sizeof raw,&handle)==CS_MFSV_CAPACITY);
+    CHECK(heap.system_next==CS_STARTUP_APP_ZONE-4 && !memcmp(before,raw,sizeof raw));
+    heap=original;
+    CHECK(cs_startup_map_plan(&heap,&info,2,raw,sizeof raw,&handle)==CS_MFSV_OK);
+    CHECK(handle==original.system_next && heap.system_next==handle+4+sizeof raw);
+    CHECK(heap.application_next==original.application_next);
+    longword(before,256); longword(before+4,70000); longword(before+8,65536);
+    longword(before+12,sizeof raw); longword(before+16,0); word(before+20,2);
+    word(before+22,0x80); longword(before+46,0); longword(before+58,0);
+    CHECK(!memcmp(raw,before,sizeof before));
+    return 0;
+}
+
 int main(void)
 {
+    CHECK(!map_plan());
     cs_startup_fork_slot slot = {0};
     cs_mfs_entry scratch_entry;
     uint32_t eof = 0xbad0cafe;

@@ -17,22 +17,29 @@ def sha(data):
 def installed_payload_bounds(exe,assembler,linker,root):
     build=import_module('Build-PC286PreviewMedia').build_install_media
     cases={}
-    for sectors in (60,67,68):
+    for sectors in (60,67,68,84,85):
         payload=bytearray((n*31+n//512)&255 for n in range(sectors*512))
         payload[:6]=bytes.fromhex('b0a5e680ebfe')
         target=root/f'installed-{sectors}'
-        if sectors==68:
+        if sectors==85:
             try:
                 build(payload,0,len(payload),assembler,linker,target)
             except ValueError as error:
                 if str(error)!='payload or BSS outside the near-segment budget':raise
             else:
-                raise AssertionError('payload beyond cylinder zero accepted')
+                raise AssertionError('payload beyond five tracks accepted')
             cases[str(sectors)]={'rejected':True}
             continue
         package=build(bytes(payload),0,len(payload),assembler,linker,target)
         assert package['constants']['PAYLOAD_SECTORS']==sectors
         fixed=target/'hard-disk.img'
+        if sectors==84:
+            # Install at capacity on a blank model disk. The independently
+            # generated prefix requires cylinder 1/head 0 during write,
+            # verify, and cold load. Compare the entire fixed disk first.
+            fixed=target/'installed.img'
+            import_module('Test-DiskCursorBoundary').install_probe(
+                exe,target/'install-floppy.img',fixed,package['images']['hard-disk.img'],target/'blank.img')
         result=subprocess.run([str(exe),'--machine','pc286','--hard-disk',str(fixed),
             '--cycles','20000000','--timeout-ms','20000','--until-post','0xa5',
             '--inspect',f'{0x10000+(sectors-1)*512}:512'],check=True,capture_output=True,timeout=25)
@@ -120,13 +127,13 @@ def main():
         assert actual==([payload[offset-1],0] if offset else [0])
         assert sha(image.read_bytes())==image_sha
         failures.append({'chs':chs,'command':cmd,'result':response})
-    # The installer stages its own prefix before the full cylinder-zero
-    # payload. Its fifth floppy read is included in the boot-time checksum.
+    # Both remaining floppy tracks must load before verifying the checksum.
     stage=bytes(payload)+bytes((i%251 for i in range(INSTALLER_MAX_STAGE-MAX_PAYLOAD)))
     stage_image=floppy(stage,0,verify_payload=True,installer_stage=True)
     stage_cases={}
     for name,options,expected in (('full',[],0xa5),('checksum',[],0xed),
-                                   ('read',['--fail-floppy-read','2:0:1'],0xee)):
+                                   ('read',['--fail-floppy-read','2:0:1'],0xee),
+                                   ('last-read',['--fail-floppy-read','2:1:1'],0xee)):
         data=bytearray(stage_image)
         if name=='checksum':data[512+len(stage)-1]^=1
         path=root/('installer-stage-'+name+'.img');path.write_bytes(data)

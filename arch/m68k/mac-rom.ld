@@ -5,7 +5,8 @@ OUTPUT_ARCH(m68k)
 ENTRY(cs_mac_reset)
 MEMORY { ROM (rx) : ORIGIN = 0x400000, LENGTH = 64K
          RAM (rw) : ORIGIN = 0xB00, LENGTH = 0x1500
-         MOUNT (rw) : ORIGIN = 0x2000, LENGTH = 0xc00 }
+         MOUNT (rw) : ORIGIN = 0x2000, LENGTH = 0xc00
+         RESWORK (rw) : ORIGIN = 0x2c00, LENGTH = 0x1000 }
 SECTIONS {
     .vectors : { KEEP(*(.vectors)) } > ROM
     .seal : { KEEP(*(.seal)) } > ROM
@@ -22,6 +23,11 @@ SECTIONS {
         __mount_work_begin = .; *(.mount_work) __mount_work_end = .;
         *(.mount_stack) __mount_stack_top = .;
     } > MOUNT
+    /* Cold reset can use this memory on the way down from $4000. Only the
+       returning resource service uses these buffers, after guest handoff. */
+    .map_storage (NOLOAD) : {
+        __map_work_begin = .; *(.map_work) __map_work_end = .;
+    } > RESWORK
     __rom_end = __rom_code_end + SIZEOF(.data);
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
 }

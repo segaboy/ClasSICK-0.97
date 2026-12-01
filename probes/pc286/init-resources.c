@@ -6,10 +6,10 @@
 #include "../../personality/system1/startup-resource-map.h"
 
 static cs_m68k_result observe_refusal(cs_m68k_result result, const cs_m68k_bus_report *report);
-#define cs_s1_banked_fork_step(b,g,f,r,...) \
-    observe_refusal(cs_s1_banked_fork_step(b,g,f,r,__VA_ARGS__),r)
+#define cs_s1_banked_resource_step(b,g,f,r,l,guard,s,newptr,mount,move,file,init) \
+    observe_refusal(cs_s1_banked_fork_step(b,g,f,r,l,guard,s,newptr,mount,move,file),r)
 #include "../../platform/pc286/disk-startup.c"
-#undef cs_s1_banked_fork_step
+#undef cs_s1_banked_resource_step
 
 uint8_t cs_pc286_resource_map[2048];
 static uint8_t map_staging[sizeof cs_pc286_resource_map];

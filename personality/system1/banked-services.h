@@ -89,4 +89,12 @@ cs_m68k_result cs_s1_banked_fork_step(const cs_m68k_transfer_backend *backend,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
     cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
     cs_s1_startup_service_fn move,cs_s1_startup_service_fn file);
+/* InitResources uses the caller's Pascal result word. The last callback
+ * receives that result address in place of OS-trap exception scratch. */
+#define CS_S1_INIT_RESOURCES_TOKEN UINT32_C(0x400022)
+cs_m68k_result cs_s1_banked_resource_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,cs_s1_startup_service_fn init_resources);
 #endif

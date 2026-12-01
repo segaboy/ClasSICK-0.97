@@ -99,8 +99,15 @@ scan_track:
     mov word ptr [sectors_left],PREFIX_SECTORS-1
     mov byte ptr [sector],2
     mov byte ptr [head],0
+if PAYLOAD_SECTORS gt 67
+    mov word ptr [cylinder],0
+endif
 install_sector:
+if PAYLOAD_SECTORS gt 67
+    mov ch,byte ptr [cylinder]
+else
     mov ch,0
+endif
     mov cl,[sector]
     mov dh,[head]
     mov dl,80h
@@ -116,6 +123,12 @@ install_sector:
     jb install_next
     mov byte ptr [sector],1
     inc byte ptr [head]
+if PAYLOAD_SECTORS gt 67
+    cmp byte ptr [head],4
+    jb install_next
+    mov byte ptr [head],0
+    inc word ptr [cylinder]
+endif
 install_next:
     dec word ptr [sectors_left]
     jnz install_sector

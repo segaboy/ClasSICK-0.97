@@ -7,6 +7,7 @@
 #include "../../personality/system1/startup-heap.h"
 #include "../../personality/system1/startup-mount.h"
 #include "../../personality/system1/startup-open.h"
+#include "../../personality/system1/startup-resource-map.h"
 
 static union {
     struct {
@@ -21,9 +22,11 @@ static cs_block_device disk;
 static cs_mfsv_volume volume;
 static cs_startup_fork_slot resource_fork;
 /* Synchronous callers hold the masked IWM service until lookup completes. */
-static cs_mfs_entry fork_candidate;
+static cs_startup_fork_slot fork_candidate;
 static uint32_t online_vcb;
 static cs_mfsv_workspace mount_work __attribute__((section(".mount_work"), aligned(2)));
+static uint8_t map_work[2][2048] __attribute__((section(".map_work"), aligned(2)));
+extern uint8_t __map_work_end[];
 
 extern void cs_mac_get_trap_address(void);
 extern void cs_mac_set_trap_address(void);
@@ -35,6 +38,7 @@ extern void cs_mac_new_ptr_sys_clear(void);
 extern void cs_mac_mount_vol(void);
 extern void cs_mac_open(void);
 extern void cs_mac_open_rf(void), cs_mac_get_eof(void);
+extern void cs_mac_init_resources(void);
 extern void cs_mac_block_move(void);
 extern void cs_mac_hide_cursor(void), cs_mac_show_cursor(void);
 extern void cs_mac_hide_cursor_level(void), cs_mac_show_cursor_level(void);
@@ -45,15 +49,21 @@ extern volatile uint32_t cs_mac_default_vcb, cs_mac_vcb_head, cs_mac_vcb_tail;
 extern volatile uint16_t cs_mac_vcb_flags;
 extern volatile uint32_t cs_mac_jhide_cursor, cs_mac_jshow_cursor;
 extern volatile int16_t cs_mac_cursor_level;
+extern volatile uint32_t cs_mac_top_map, cs_mac_system_map_handle;
+extern volatile uint16_t cs_mac_system_ref, cs_mac_current_ref, cs_mac_resource_load, cs_mac_resource_error;
+extern const uint8_t cs_mac_system_filename[20];
 
 uint32_t cs_mac_trap_target(uint32_t word)
 {
     uint32_t target;
     int new_ptr = (word & 0xf9ffu) == 0xa11eu;
     int cursor = word == 0xa852u || word == 0xa853u;
-    if(((word&0xfe00u)!=0xa000u && !new_ptr && !cursor) ||
-        cs_trap_get(&phase.traps,(uint16_t)(word&0xffu),&target)!=CS_TRAP_OK)
+    int init_resources = word == 0xa995u;
+    if(((word&0xfe00u)!=0xa000u && !new_ptr && !cursor && !init_resources) ||
+        cs_trap_get(&phase.traps,(uint16_t)(word & (init_resources ? 0x1ffu : 0xffu)),&target)!=CS_TRAP_OK)
         return 0;
+    if (target == (uint32_t)(uintptr_t)cs_mac_init_resources)
+        return init_resources ? target : 0;
     if (cursor && (target == (uint32_t)(uintptr_t)cs_mac_hide_cursor ||
                    target == (uint32_t)(uintptr_t)cs_mac_show_cursor ||
                    target == (uint32_t)(uintptr_t)cs_mac_hide_cursor_level ||
@@ -89,7 +99,8 @@ static int file_ram_span(uint32_t logical, unsigned bytes, uint32_t stack_low, u
     uint32_t at = logical & UINT32_C(0x1ffff);
     uint32_t end = at + bytes;
     return logical < UINT32_C(0x400000) && at != 0 && end <= UINT32_C(0x20000) &&
-        !overlaps(at, end, 0xb00, 0x2c00) && !overlaps(at, end, stack_low, stack_high) &&
+        !overlaps(at, end, 0xb00, (uint32_t)(uintptr_t)__map_work_end) &&
+        !overlaps(at, end, stack_low, stack_high) &&
         (!online_vcb || !overlaps(at, end, online_vcb, online_vcb + CS_STARTUP_MOUNT_BYTES));
 }
 
@@ -165,7 +176,7 @@ int32_t cs_mac_open_request(uint32_t parameter, uint32_t stack_low, uint32_t sta
     int32_t status;
     if (open_resource) {
         status = cs_startup_open_resource(&resource_fork, mounted, &mount_work, name + 1,
-                                          length, vref, fields[26], fields[27], &fork_candidate);
+                                          length, vref, fields[26], fields[27], &fork_candidate.entry);
         if (!status)
             *(volatile uint16_t *)(uintptr_t)(pb + 24) = resource_fork.reference;
     } else {
@@ -189,6 +200,54 @@ int32_t cs_mac_get_eof_request(uint32_t parameter, uint32_t stack_low, uint32_t 
     if (status != CS_STARTUP_OPEN_DEFER)
         *(volatile int16_t *)(uintptr_t)(pb + 16) = (int16_t)status;
     return status;
+}
+
+/* At entry the guest stack contains the continuation and its word result.
+ * Keep the raw map in private buffers until all disk and heap checks pass. */
+uint32_t cs_mac_initialize_resources(uint32_t stack)
+{
+    uint32_t begin = heap.system_next;
+    if (!online_vcb || resource_fork.reference || cs_mac_top_map || cs_mac_system_map_handle ||
+        cs_mac_system_ref || cs_mac_current_ref || (begin & 1u) ||
+        begin < CS_STARTUP_SYS_ZONE + CS_MM_CELL_BYTES || begin >= CS_STARTUP_APP_ZONE)
+        return 0;
+    uint32_t frame = file_parameter(stack, 6, 0, 0);
+    if (!frame || overlaps(frame, frame + 6, CS_RM_TOP_MAP, CS_RM_ERROR + 2u) ||
+        overlaps(frame, frame + 6, 0xad8, 0xaec))
+        return 0;
+    uint32_t pc = *(const volatile uint32_t *)(uintptr_t)frame;
+    if ((pc & 1u) || (pc < 0x400000 ? !file_ram_span(pc, 2, 0, 0) : pc >= 0x410000))
+        return 0;
+    unsigned name_length = cs_mac_system_filename[0];
+    if (!name_length || name_length >= sizeof cs_mac_system_filename)
+        return 0;
+
+    cs_startup_resource_map info;
+    cs_startup_heap candidate_heap = heap;
+    uint32_t handle;
+    fork_candidate.reference = 0;
+    if (cs_startup_resource_map_open_entry(&volume, &mount_work, cs_mac_system_filename + 1,
+            name_length, map_work[0], sizeof map_work[0], map_work[1], sizeof map_work[1], &info,
+            &fork_candidate, &fork_candidate.entry) != CS_MFSV_OK ||
+        cs_startup_map_plan(&candidate_heap, &info, fork_candidate.reference, map_work[0],
+                            sizeof map_work[0], &handle) != CS_MFSV_OK || handle != begin ||
+        overlaps(begin, candidate_heap.system_next, frame, frame + 6) ||
+        (pc < 0x400000 && overlaps(begin, candidate_heap.system_next, pc & 0x1ffffu, (pc & 0x1ffffu) + 2)))
+        return 0;
+
+    uint8_t *map = (uint8_t *)(uintptr_t)(handle + 4);
+    for (uint32_t i = 0; i < info.map_length; ++i)
+        map[i] = map_work[0][i];
+    *(volatile uint32_t *)(uintptr_t)handle = handle + 4;
+    heap = candidate_heap;
+    cs_startup_bind_resource_fork(&resource_fork, &fork_candidate.entry);
+    cs_mac_top_map = handle;
+    cs_mac_system_map_handle = handle;
+    cs_mac_system_ref = resource_fork.reference;
+    cs_mac_current_ref = resource_fork.reference;
+    cs_mac_resource_load = UINT16_MAX;
+    cs_mac_resource_error = 0;
+    return resource_fork.reference;
 }
 
 uint32_t cs_mac_trap_get_value(uint32_t number)
@@ -240,6 +299,10 @@ int cs_mac_load_startup_disk(void)
     cs_mac_vcb_flags = 0;
     cs_mac_vcb_head = 0;
     cs_mac_vcb_tail = 0;
+    cs_mac_top_map = 0;
+    cs_mac_system_map_handle = 0;
+    cs_mac_system_ref = 0;
+    cs_mac_current_ref = 0;
     cs_mac_jhide_cursor = (uint32_t)(uintptr_t)cs_mac_hide_cursor_level;
     cs_mac_jshow_cursor = (uint32_t)(uintptr_t)cs_mac_show_cursor_level;
     cs_mac_cursor_level = -1;
@@ -247,6 +310,7 @@ int cs_mac_load_startup_disk(void)
         cs_trap_set(&phase.traps,0,(uint32_t)(uintptr_t)cs_mac_open)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x0a,(uint32_t)(uintptr_t)cs_mac_open_rf)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x11,(uint32_t)(uintptr_t)cs_mac_get_eof)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x195,(uint32_t)(uintptr_t)cs_mac_init_resources)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1e,(uint32_t)(uintptr_t)cs_mac_new_ptr)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x0f,(uint32_t)(uintptr_t)cs_mac_mount_vol)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x2e,(uint32_t)(uintptr_t)cs_mac_block_move)==CS_TRAP_OK &&

@@ -7,6 +7,12 @@ defines the ROM/installed-286 responsibilities and the four-disk acceptance
 corpus. This receipt retains the earlier selected-System-Disk evidence. Broader
 ROM coverage and other-disk results must not be inferred from those probes.
 
+## December 1 original-disk results
+
+The normal products now implement the first read-only System map and
+the Pascal result of InitResources. The [paired startup trials](system-disk-init-resources-20261201.md)
+track what happens when control returns to the supplied disk.
+
 ## November 30 original-disk results
 
 Both diagnostics bound the System fork to a file reference and used it

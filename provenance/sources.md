@@ -5340,3 +5340,8 @@ reference number that InitResources returns to its caller.
 
 The [published File Manager interface](records/SRC-0635-startup-fork-reference.md)
 defines the open resource fork's reference and querying its logical length.
+
+## SRC-0636 - The first System resource map in guest memory
+
+The [published Resource Manager and Pascal interfaces](records/SRC-0636-startup-init-resources.md)
+describe the function result, map header, links and Resource Manager globals.

@@ -22,7 +22,7 @@ def installer_layout(prefix_bytes):
     """Keep the released layout for small images. Larger images use the
     free space between the installer code and the BIOS track buffer."""
     for blob, scratch in ((BLOB, SCRATCH), (2048, MAX_PAYLOAD), (2048, 0x8000),
-                          (2048, INSTALLER_MAX_STAGE)):
+                          (2048, 72*512), (2048, INSTALLER_MAX_STAGE)):
         if blob + prefix_bytes <= scratch:
             return blob, scratch
     raise ValueError('installer staging would overlap scratch or exceed floppy loader')

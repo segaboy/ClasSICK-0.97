@@ -3389,6 +3389,7 @@ endif()
 if(BUILD_TESTING)
     add_executable(classick_startup_resource_map_tests tests/startup-resource-map.c
         personality/system1/startup-resource-map.c personality/system1/startup-open.c
+        personality/system1/startup-resource-init.c personality/system1/startup-heap.c
         core/storage/mfs-volume.c core/storage/mfs-read.c core/storage/block-read.c)
     set_target_properties(classick_startup_resource_map_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
     if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")

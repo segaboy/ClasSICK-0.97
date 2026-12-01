@@ -71,6 +71,11 @@ fork and used the returned file reference to query its 32-bit length.
 On the original disk, the diagnostic bound and queried the System
 resource fork at InitResources. [Boot and file-reference evidence](docs/development/system-disk-fork-reference-20261130.md).
 
+On December 1 the normal Mac ROM and installed 286 gained a returning
+InitResources call for the first read-only System resource map. A 68k
+caller can follow the map handle in guest memory and use the returned
+file reference. [Boot trials and remaining limits](docs/development/system-disk-init-resources-20261201.md).
+
 Published 2026-11-17: [ROM 0.4.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/rom-v0.4.0-alpha.1) and [native 286 PC Preview 0.2.0-alpha.1](https://github.com/segaboy/ClasSICK-0.97/releases/tag/pc-v0.2.0-alpha.1).
 The paired experimental interactive-window release includes both targets,
 corresponding source, checksums, screenshots, GIF and video. All 16 public

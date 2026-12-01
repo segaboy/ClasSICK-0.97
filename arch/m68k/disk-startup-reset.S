@@ -13,6 +13,15 @@
     .set cs_mac_jhide_cursor,0x0800
     .set cs_mac_jshow_cursor,0x0804
     .set cs_mac_cursor_level,0x08d0
+    .global cs_mac_top_map,cs_mac_system_map_handle,cs_mac_system_ref,cs_mac_current_ref
+    .set cs_mac_top_map,0xa50
+    .set cs_mac_system_map_handle,0xa54
+    .set cs_mac_system_ref,0xa58
+    .set cs_mac_current_ref,0xa5a
+    .global cs_mac_resource_load,cs_mac_resource_error,cs_mac_system_filename
+    .set cs_mac_resource_load,0xa5e
+    .set cs_mac_resource_error,0xa60
+    .set cs_mac_system_filename,0xad8
     .section .vectors,"a"
     .global cs_mac_startup_vectors
 cs_mac_startup_vectors:
@@ -231,6 +240,30 @@ cs_mac_show_cursor_level:
 cs_mac_cursor_level_return:
     rts
 
+    /* Pascal function without arguments. The caller has reserved a word
+       immediately above the return PC. Use only our stack for disk I/O. */
+    .global cs_mac_init_resources,cs_mac_init_resources_return
+cs_mac_init_resources:
+    move.w %sr,__mount_stack_top-2
+    ori.w #0x0700,%sr
+    movem.l %d0-%d1/%a0-%a1/%a7,__mount_stack_top-22
+    movea.l %sp,%a0
+    lea __mount_stack_top-22,%sp
+    move.l %a0,-(%sp)
+    jsr cs_mac_initialize_resources
+    tst.l %d0
+    beq.s .Linit_refused
+    movea.l __mount_stack_top-6,%a0
+    move.w %d0,4(%a0)
+    movem.l __mount_stack_top-22,%d0-%d1/%a0-%a1/%a7
+    move.w __mount_stack_top-2,%sr
+cs_mac_init_resources_return:
+    rts
+.Linit_refused:
+    movem.l __mount_stack_top-22,%d0-%d1/%a0-%a1/%a7
+    move.w __mount_stack_top-2,%sr
+    bra.w cs_mac_startup_stop
+
     /* The directory publishes the plain entry for direct JSR. The selector
        for a mediated call comes from its actual instruction. */
     .global cs_mac_new_ptr
@@ -294,7 +327,7 @@ cs_mac_new_ptr_failure:
     bhi.w cs_mac_startup_stop
     cmpi.l #0x828,%d0
     bcs.w cs_mac_startup_stop
-    cmpi.l #__mount_stack_top,%d0
+    cmpi.l #__map_work_end,%d0
     bcc.s .Lfile_call\@
     cmpi.l #0xb00,%d1
     bhi.w cs_mac_startup_stop
@@ -376,7 +409,7 @@ cs_mac_get_eof:
     add.l %d0,%d1
     cmpi.l #0x20000,%d1
     bhi.w cs_mac_startup_stop
-    cmpa.l #__mount_stack_top,\pointer
+    cmpa.l #__map_work_end,\pointer
     bcc.s .Lmove_private_ok\@
     cmpi.l #0xb00,%d1
     bhi.w cs_mac_startup_stop

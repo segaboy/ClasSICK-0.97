@@ -6,7 +6,7 @@ __wrap_cs_mac_trap_target:
     move.l 4(%sp),-(%sp)
     jsr __real_cs_mac_trap_target
     addq.l #4,%sp
-    tst.l %d0
+    cmpi.l #cs_mac_init_resources,%d0
     bne.s .Lreturn
     cmpi.l #cs_mac_toolbox_lookup_return,(%sp)
     bne.s .Lreturn

@@ -47,6 +47,12 @@ load_sector:
     jb next_sector
     mov cl,1
     inc dh
+if PAYLOAD_SECTORS gt 67
+    cmp dh,4
+    jb next_sector
+    xor dh,dh
+    inc ch
+endif
 next_sector:
     dec bp
     jnz load_sector
