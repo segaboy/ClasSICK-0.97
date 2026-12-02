@@ -41,6 +41,8 @@ extern void cs_mac_open_rf(void), cs_mac_get_eof(void);
 extern void cs_mac_init_resources(void);
 extern void cs_mac_block_move(void);
 extern void cs_mac_hide_cursor(void), cs_mac_show_cursor(void);
+extern void cs_mac_screen_size(void);
+extern volatile uint32_t cs_mac_jscrn_size;
 extern void cs_mac_hide_cursor_level(void), cs_mac_show_cursor_level(void);
 /* The assembly entry defines these as absolute guest RAM symbols. */
 extern volatile uint32_t cs_mac_current_zone, cs_mac_application_limit;
@@ -304,6 +306,7 @@ int cs_mac_load_startup_disk(void)
     cs_mac_system_ref = 0;
     cs_mac_current_ref = 0;
     cs_mac_jhide_cursor = (uint32_t)(uintptr_t)cs_mac_hide_cursor_level;
+    cs_mac_jscrn_size = (uint32_t)(uintptr_t)cs_mac_screen_size;
     cs_mac_jshow_cursor = (uint32_t)(uintptr_t)cs_mac_show_cursor_level;
     cs_mac_cursor_level = -1;
     return cs_trap_init(&phase.traps,&config)==CS_TRAP_OK &&

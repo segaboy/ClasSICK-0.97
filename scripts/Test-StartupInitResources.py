@@ -225,8 +225,8 @@ def run(args):
     service_exe = args.service_observer.resolve(strict=True) if args.service_observer else None
     if service_exe and (not disk or sha(service_exe) != service_observer.WRITE_EMULATOR):
         raise ValueError("service classification requires the admitted observer and selected disk")
-    if bool(screen) != bool(disk) or sha(seq) != cursor.pair.SEQUENCE_EMULATOR:
-        raise ValueError("a selected trial needs both disk and screen build; use the qualified sequence observer")
+    if (screen and not disk) or sha(seq) != cursor.pair.SEQUENCE_EMULATOR:
+        raise ValueError("the screen probe needs a disk; use the qualified sequence observer")
     record = cursor.pair.check_inputs(exe, built, args.qualification_sha256, disk)
     returning = screen_manifest(screen, record) if screen else None
     tools, identity = build.inspect(args.m68k_bin)
@@ -254,7 +254,7 @@ def run(args):
             if (sha(raw),sha(carrier)) != (trial["mac_disk_sha256"],trial["pc_disk_sha256"]):
                 raise ValueError("authored media changed")
             results[case] = trial
-        if disk:
+        if screen:
             returning_mac = tmp/"returning.rom"
             returning_mac.write_bytes(cursor.screens.diagnostic(rom.read_bytes(), "preserve")[0])
             mac_hash = sha(returning_mac)
@@ -271,20 +271,26 @@ def run(args):
                     if len(row["checkpoints"]) != (length if case == "ordinary" else 1):
                         raise ValueError(f"{machine}/{case}: unqualified ordered InitResources observer")
                     screen_controls[f"{machine}-{case}"] = row
+        if disk:
             carrier.write_bytes(maps.media.dc42_data(disk).ljust(1228800,b"\0"))
             transport = sha(carrier)
-            for name, machine, runtime, floppy, layout in (
-                    ("normal-mac", "mac128k", rom, disk, record["mac"]),
-                    ("normal-pc", "pc286", fixed, carrier, record["pc"]),
-                    ("screen-mac", "mac128k", returning_mac, disk, returning["mac"]),
-                    ("screen-pc", "pc286", screen/"installed.img", carrier, returning["pc"])):
+            targets = [("normal-mac", "mac128k", rom, disk, record["mac"]),
+                       ("normal-pc", "pc286", fixed, carrier, record["pc"])]
+            if screen:
+                targets.extend([("screen-mac", "mac128k", returning_mac, disk, returning["mac"]),
+                                ("screen-pc", "pc286", screen/"installed.img", carrier, returning["pc"])])
+            for name, machine, runtime, floppy, layout in targets:
                 rows = [sequence(seq,machine,runtime,floppy,layout) for _ in range(3)]
                 if any(row != rows[0] for row in rows[1:]):
                     raise ValueError("cold selected trial did not repeat")
                 selected[name] = rows
-            if sha(carrier) != transport or sha(returning_mac) != mac_hash or returning != screen_manifest(screen, record):
+            if sha(carrier) != transport:
+                raise ValueError("original disk carrier changed")
+            if service_exe:
+                classified = service_trials(service_exe, returning_mac if screen else rom,
+                                            record["mac"], disk, tmp, callers)
+            if screen and (sha(returning_mac) != mac_hash or returning != screen_manifest(screen, record)):
                 raise ValueError("returning-screen input changed")
-            classified = service_trials(service_exe,returning_mac,returning["mac"],disk,tmp,callers) if service_exe else None
     cursor.pair.check_inputs(exe, built, args.qualification_sha256, disk)
     if any(sha(build.ROOT/name) != value for name,value in hashes.items()) or sha(seq) != cursor.pair.SEQUENCE_EMULATOR:
         raise ValueError("runner or observer inputs changed")
@@ -293,14 +299,14 @@ def run(args):
                   installed_sha256=record["pc"]["installed_disk_sha256"], emulator_sha256=sha(seq),
                   m68k_tools=build.M68K_SHA, inputs=hashes, authored=results)
     if selected:
-        report.update(selected_sha256=sha(disk), transport_sha256=transport, screen_mac_sha256=mac_hash,
-                      screen_installed_sha256=returning["pc"]["installed_disk_sha256"],
-                      screen_manifest_sha256=sha(screen/"a/manifest.json"), screen_controls=screen_controls,
-                      selected=selected)
+        report.update(selected_sha256=sha(disk), transport_sha256=transport, selected=selected)
+        if screen:
+            report.update(screen_mac_sha256=mac_hash, screen_installed_sha256=returning["pc"]["installed_disk_sha256"],
+                          screen_manifest_sha256=sha(screen/"a/manifest.json"), screen_controls=screen_controls)
         if service_exe:
             if sha(service_exe) != service_observer.WRITE_EMULATOR:
                 raise ValueError("service observer changed")
-            report["following_service"] = classified
+            report["following_service"] = dict(profile="screen-mac" if screen else "normal-mac", **classified)
     maps.labels.write_json(out/"report.json", report)
     print(f"{2*len(results)} authored cold boots passed; {sum(map(len,selected.values()))} selected trials recorded")
 

@@ -4,6 +4,7 @@
     .equ CrsrState,0x08d0
     .equ JHideCursor,0x0800
     .equ JShowCursor,0x0804
+    .equ JScrnSize,0x0810
     .macro level
     move.w CrsrState,(%a4)+
     .endm
@@ -136,3 +137,32 @@
     andi.b #0,%ccr
     ori.b #0x13,%ccr
     rts
+
+    /* Guarded words on the stack and in the upper 64 KiB of guest memory.
+       The RAM replacement chains through the saved vector. */
+    .section .screensize,"ax"
+    movea.l #0x9100,%a4
+    movea.l JScrnSize,%a5
+    move.l %a5,(%a4)+
+    lea .Lscreenhook(%pc),%a0
+    move.l %a0,JScrnSize
+    movea.l JScrnSize,%a1
+    movea.l #0x12345678,%a0
+    move.w #0xaabb,0xfffe
+    move.w #-1,0x10000
+    move.w #0xccdd,0x10002
+    move.l #0xffff3344,-(%sp)
+    move.l %sp,-(%sp)
+    move.l #0x10000,-(%sp)
+    jsr (%a1)
+    move.l (%sp)+,(%a4)+
+    move.l %sp,(%a4)+
+    move.l %a0,(%a4)+
+    move.w 0xfffe,(%a4)+
+    move.w 0x10000,(%a4)+
+    move.w 0x10002,(%a4)+
+    move.l %a5,JScrnSize
+    finish
+.Lscreenhook:
+    move.w #0x1020,(%a4)+
+    jmp (%a5)

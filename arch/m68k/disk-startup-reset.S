@@ -11,6 +11,8 @@
     .set cs_mac_vcb_tail,0x035c
     .global cs_mac_jhide_cursor,cs_mac_jshow_cursor,cs_mac_cursor_level
     .set cs_mac_jhide_cursor,0x0800
+    .global cs_mac_jscrn_size
+    .set cs_mac_jscrn_size,0x0810
     .set cs_mac_jshow_cursor,0x0804
     .set cs_mac_cursor_level,0x08d0
     .global cs_mac_top_map,cs_mac_system_map_handle,cs_mac_system_ref,cs_mac_current_ref
@@ -196,6 +198,21 @@ cs_mac_set_trap_address:
 cs_mac_startup_stop:
     stop #0x2700
     bra.s cs_mac_startup_stop
+
+    /* SPEC-0155. Caller-owned height and width, Pascal argument cleanup.
+       Keep this leaf position independent for the installed 286. */
+    .global cs_mac_screen_size,cs_mac_screen_size_end
+cs_mac_screen_size:
+    move.l %a0,-(%sp)
+    movea.l 8(%sp),%a0
+    move.w #342,(%a0)
+    movea.l 12(%sp),%a0
+    move.w #512,(%a0)
+    movea.l (%sp)+,%a0
+    move.l (%sp),8(%sp)
+    addq.l #8,%sp
+    rts
+cs_mac_screen_size_end:
 
     /* The trap directory holds the wrappers. A saved wrapper reads the
        current low-memory hook even if the directory has since been patched. */

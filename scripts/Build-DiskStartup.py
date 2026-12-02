@@ -138,6 +138,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             ("block_move_error_pc", "cs_mac_block_move_error"),
             ("hide_cursor_pc", "cs_mac_hide_cursor"),
             ("show_cursor_pc", "cs_mac_show_cursor"),
+            ("screen_size_pc", "cs_mac_screen_size"),
             ("hide_cursor_level_pc", "cs_mac_hide_cursor_level"),
             ("show_cursor_level_pc", "cs_mac_show_cursor_level"),
             ("cursor_level_return_pc", "cs_mac_cursor_level_return"),
@@ -161,11 +162,18 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             not 0xb00 <= symbols["__data_start"] <= symbols["__bss_end"] <= work_begin <= vectors[0] <= 0x7800):
             raise ValueError("Mac ROM vectors or linked layout differ")
         (result/ROM).write_bytes(image.ljust(65536, b"\xff"))
+        start = symbols["cs_mac_screen_size"] - 0x400000
+        end = symbols["cs_mac_screen_size_end"] - 0x400000
+        if not start < end <= len(image) or image[end-2:end] != bytes.fromhex("4e75"):
+            raise ValueError("missing screen-size leaf or return")
+        code = ", ".join(f"0x{byte:02x}" for byte in image[start:end])
+        (work/"startup-screen-size.h").write_text(
+            "static const uint8_t screen_size_entry[] = {" + code + "};\n", encoding="ascii")
         objects = []
         for index, src in enumerate(pc_sources):
             obj = work/f"pc{index}.obj"
             run(tool/"binnt64/wcc.exe", "-zq", "-2", "-ms", "-zm", "-zl", "-s", "-os", "-zastd=c99",
-                "-we", "-dCS_C16_REQUIRE_16BIT", "-i="+str(tool/"h"), "-fo="+str(obj), ROOT/src)
+                "-we", "-dCS_C16_REQUIRE_16BIT", "-i="+str(work), "-i="+str(tool/"h"), "-fo="+str(obj), ROOT/src)
             objects.append(str(obj))
         linker, binary, mapping = tool/"binnt64/wlink.exe", work/"pc.bin", work/"pc.map"
         run(linker, "format", "raw", "bin", "option", "start=start_", "option", "nodefaultlibs", "option", "eliminate",

@@ -7,6 +7,13 @@ defines the ROM/installed-286 responsibilities and the four-disk acceptance
 corpus. This receipt retains the earlier selected-System-Disk evidence. Broader
 ROM coverage and other-disk results must not be inferred from those probes.
 
+## December 2 original-disk results
+
+The normal Mac ROM and installed 286 now supply the screen dimensions.
+On three unassisted cold starts each, the supplied disk computed the
+correct row length, resumed after InitResources and stopped at SetApplBase.
+[Boot trials and remaining uncertainty](system-disk-screen-size-20261202.md).
+
 ## December 1 original-disk results
 
 The normal products now implement the first read-only System map and

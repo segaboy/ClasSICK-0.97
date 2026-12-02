@@ -53,6 +53,9 @@ static const uint8_t cursor_entries[]={
     0xa8,0x52,0x4e,0x75, 0xa8,0x53,0x4e,0x75
 };
 static const uint8_t resource_entry[]={0xa9,0x95,0x4e,0x75};
+/* The paired build extracts this position-independent leaf from our Mac image. */
+#include <startup-screen-size.h>
+#define SCREEN_SIZE_ENTRY UINT32_C(0x400100)
 static const uint8_t *startup_entry(uint32_t at,unsigned *remaining)
 {
     uint32_t offset=at-CS_S1_HIDE_CURSOR_TOKEN;
@@ -62,6 +65,11 @@ static const uint8_t *startup_entry(uint32_t at,unsigned *remaining)
     offset=at-CS_S1_INIT_RESOURCES_TOKEN;
     if(offset<sizeof resource_entry){
         *remaining=(unsigned)(sizeof resource_entry-offset);return resource_entry+(unsigned)offset;
+    }
+    offset=at-SCREEN_SIZE_ENTRY;
+    if(offset<sizeof screen_size_entry){
+        *remaining=(unsigned)(sizeof screen_size_entry-offset);
+        return screen_size_entry+(unsigned)offset;
     }
     return NULL;
 }
@@ -596,6 +604,8 @@ void start(void)
     if(!seed(CS_MAC128K_GLOBALS_BASE,phase.globals,sizeof phase.globals))fail(0xd1);
     store_long(0x800,CS_S1_HIDE_LEVEL_TOKEN);
     store_long(0x804,CS_S1_SHOW_LEVEL_TOKEN);
+    /* Diagnostic startup profiles can supply their own hook before seeding. */
+    if(!load_long(0x810))store_long(0x810,SCREEN_SIZE_ENTRY);
     store_word(CS_S1_CURSOR_STATE,0xffffu);
     if(cs_trap_init(&phase.running.traps,&directory)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x195,CS_S1_INIT_RESOURCES_TOKEN)!=CS_TRAP_OK ||

@@ -187,6 +187,9 @@ def cursor_cases(pc, mac, disks):
              struct.pack(">6h", -1, 0, -1, -2, -1, -2) + struct.pack(">3HI", 2, 2, 1, 0x7800))
     for section, expected in (("levels", levels), ("registers", preserved), ("patchcursor", patch)):
         yield ColdCase("cursor-"+section, disks[section], expected, marker_offset=len(expected))
+    screen = struct.pack(">I3H2I3H", 0x400100 if pc else mac["screen_size_pc"],
+                         0x1020, 512, 0x3344, 0x7800, 0x12345678, 0xaabb, 342, 0xccdd)
+    yield ColdCase("screen-size", disks["screensize"], screen, marker_offset=len(screen))
 
 
 def open_cases(pc, mac, callers):
@@ -333,7 +336,7 @@ def verify(args):
     move_disks = caller_disks(tools, out, move_source, ("overlap", "wide", "lengths", "patchmove", "refusal"))
     cursor_source = builder.ROOT/"tests/startup-cursor.S"
     cursor_hash = sha(cursor_source)
-    cursor_disks = caller_disks(tools, out, cursor_source, ("levels", "registers", "patchcursor"))
+    cursor_disks = caller_disks(tools, out, cursor_source, ("levels", "registers", "patchcursor", "screensize"))
     open_source = builder.ROOT/"tests/startup-open.S"
     open_hash = sha(open_source)
     open_disks = caller_disks(tools, out, open_source, ("lookup", "openinvalid", "patchopen"))

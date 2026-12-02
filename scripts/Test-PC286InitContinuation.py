@@ -90,7 +90,7 @@ def run(args):
     manifest = kit/"a"/"manifest.json"
     rec = json.loads(manifest.read_bytes())
     fixed = kit/"installed.img"
-    if (sha(exe)!=OBSERVER or rec["profile"]!="disk-startup-screen-probe" or
+    if (sha(exe)!=OBSERVER or rec["profile"] not in ("disk-startup-developer","disk-startup-screen-probe") or
         sha(fixed)!=rec["pc"]["installed_disk_sha256"] or sha(manifest)!=sha(kit/"b"/"manifest.json") or
         any(sha(kit/twin/name)!=digest for name,digest in rec["artifacts"].items() for twin in ("a","b"))):
         raise ValueError("unexpected installed runtime, build twins, or observer")
@@ -127,7 +127,8 @@ def run(args):
         if not (samples.count(samples[0])==3 and sha(original)==boot.SELECTED and sha(disk)==transport and
                 sha(fixed)==rec["pc"]["installed_disk_sha256"] and sha(exe)==OBSERVER):
             raise ValueError("cold starts or input identity differed")
-    labels.write_json(out/"report.json",dict(status="pass",controls=controls,authored_return=control,original=samples,
+    labels.write_json(out/"report.json",dict(status="pass",profile=rec["profile"],controls=controls,
+        authored_return=control,original=samples,
         manifest_sha256=sha(manifest),installed_sha256=sha(fixed),selected_sha256=boot.SELECTED,
         transport_sha256=transport,emulator_sha256=OBSERVER,runner_sha256=sha(Path(__file__)),
         catalog_sha256=sha(labels.ROOT/labels.CATALOG)))

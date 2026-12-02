@@ -1,5 +1,13 @@
 # ClasSICK 0.97
 
+On December 2, the normal Macintosh 128K ROM and installed 286 each
+resumed the supplied System Disk after InitResources in three unassisted
+BootHush cold starts. The disk computed 64 bytes per screen row on both.
+Startup stops at SetApplBase, before Finder.
+[Current boot results](docs/development/system-disk-screen-size-20261202.md).
+
+## Earlier startup milestones
+
 Next milestone, 2026-11-17: boot the owner-selected Macintosh System Disk against
 ClasSICK on Mac128K and native 286. [Acceptance, current gaps and implementation order](docs/development/system-disk-boot-20261117.md).
 2026-11-18: the exact disk is identified. Native Mac and 286 readers traverse
@@ -58,13 +66,13 @@ On the Mac, the requested startup-screen filename was absent from the disk.
 On November 27 both targets returned file-not-found for an absent file
 on a mounted MFS disk. With the test screen-size callback, the original
 System Disk got past its startup-screen lookup and requested InitResources
-on both machines. The normal builds still stop at the screen-size call.
+on both machines. Those normal builds stopped at the screen-size call.
 [Boot trials and developer builds](docs/development/system-disk-open-20261127.md).
 
 On November 29 both diagnostics read the full 1,612-byte System resource
 map from the supplied disk on three cold starts each. Returning a usable
 file reference to the disk and implementing the normal screen-size call
-remain open. [Results on both targets](docs/development/system-disk-resource-map-20261129.md).
+were still open. [Results on both targets](docs/development/system-disk-resource-map-20261129.md).
 
 On November 30 a 68k caller on each normal product opened a resource
 fork and used the returned file reference to query its 32-bit length.

@@ -5345,3 +5345,8 @@ defines the open resource fork's reference and querying its logical length.
 
 The [published Resource Manager and Pascal interfaces](records/SRC-0636-startup-init-resources.md)
 describe the function result, map header, links and Resource Manager globals.
+
+## SRC-0637 - Screen dimensions and the low-memory row length
+
+The [display and low-memory references](records/SRC-0637-startup-screen-size.md)
+identify the fixed pixel dimensions, ScreenRow and Scratch8.
