@@ -123,6 +123,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             ("get_trap_address_pc", "cs_mac_get_trap_address"),
             ("set_trap_address_pc", "cs_mac_set_trap_address"),
             ("new_ptr_pc", "cs_mac_new_ptr"),
+            ("set_appl_base_pc", "cs_mac_set_appl_base"),
             ("new_ptr_dispatch_pc", "cs_mac_new_ptr_dispatch"),
             ("new_ptr_success_pc", "cs_mac_new_ptr_success"),
             ("new_ptr_failure_pc", "cs_mac_new_ptr_failure"),

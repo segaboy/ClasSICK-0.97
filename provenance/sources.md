@@ -5350,3 +5350,8 @@ describe the function result, map header, links and Resource Manager globals.
 
 The [display and low-memory references](records/SRC-0637-startup-screen-size.md)
 identify the fixed pixel dimensions, ScreenRow and Scratch8.
+
+## SRC-0638 - SetApplBase's ignored-start branch
+
+The [published Memory Manager contract](records/SRC-0638-startup-set-appl-base.md)
+specifies that a requested application start below the system-zone end is ignored.

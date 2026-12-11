@@ -341,6 +341,11 @@ integration decisions. Exact diagnostic verification is appended when completed.
 
 ## First BootHush diagnostic increment
 
+Latest 2026-12-11: both normal developer targets pass the selected disk's
+ignored SetApplBase request in three unassisted cold starts per target.
+GetResource is the next unimplemented service; Finder/full boot and persistence
+remain open. [Current receipt](system-disk-set-appl-base-20261211.md).
+
 BootHush 0e9579224364257e6b2c32263561bf07ecaad573 adds the opt-in
 `--mac-floppy-state 1` snapshot: modeled media, motor, track/controller state
 and six device-activity counters, with no media bytes and no guest side effects.

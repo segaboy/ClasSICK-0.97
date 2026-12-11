@@ -14,7 +14,7 @@ boot, labels, sha = cursor.boot, cursor.labels, cursor.sha
 OBSERVER = "20c4e0e49372554e43c1409704ff51b54aca7f285cb93685dc5bb6c808905569"
 STATUS = {2:"address", 3:"mode", 4:"unsupported-instruction", 5:"service", 6:"policy"}
 NATIVE = {"NewPtr","PBOpen","PBMountVol","PBOpenRF","PBGetEOF","BlockMove","GetTrapAddress",
-          "SetTrapAddress","HideCursor","ShowCursor","InitResources"}
+          "SetTrapAddress","HideCursor","ShowCursor","InitResources","SetApplBase"}
 
 
 def fields(row, spans):

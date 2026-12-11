@@ -53,6 +53,7 @@ static const uint8_t cursor_entries[]={
     0xa8,0x52,0x4e,0x75, 0xa8,0x53,0x4e,0x75
 };
 static const uint8_t resource_entry[]={0xa9,0x95,0x4e,0x75};
+static const uint8_t set_base_entry[]={0xa0,0x57,0x4e,0x75};
 /* The paired build extracts this position-independent leaf from our Mac image. */
 #include <startup-screen-size.h>
 #define SCREEN_SIZE_ENTRY UINT32_C(0x400100)
@@ -65,6 +66,10 @@ static const uint8_t *startup_entry(uint32_t at,unsigned *remaining)
     offset=at-CS_S1_INIT_RESOURCES_TOKEN;
     if(offset<sizeof resource_entry){
         *remaining=(unsigned)(sizeof resource_entry-offset);return resource_entry+(unsigned)offset;
+    }
+    if(at>=CS_S1_SET_APPL_BASE_TOKEN && at-CS_S1_SET_APPL_BASE_TOKEN<sizeof set_base_entry){
+        offset=at-CS_S1_SET_APPL_BASE_TOKEN;
+        *remaining=(unsigned)(sizeof set_base_entry-offset);return set_base_entry+(unsigned)offset;
     }
     offset=at-SCREEN_SIZE_ENTRY;
     if(offset<sizeof screen_size_entry){
@@ -176,11 +181,28 @@ static void result_word(const cs_trap_frame *before,cs_trap_frame *next,uint16_t
     next->pc=before->pc+2;
 }
 
-/* The callback is called only for a NewPtr entry resolved to our ROM token.
+/* The callback is called for a NewPtr or SetApplBase entry resolved to our token.
  * It receives a validated CPU/stack and the proposed, unpublished frame. */
 cs_m68k_result cs_pc286_startup_new_ptr(const cs_trap_frame *before,
     cs_trap_frame *next,cs_m68k_bus_report *report,uint32_t scratch,const cs_m68k_guard *guard)
 {
+    if(report->cpu.word==0xa057u){
+        /* The system zone never shrinks. No guest pointer is dereferenced. */
+        if(before->a[0]>=CS_STARTUP_APP_ZONE)return CS_M68K_POLICY;
+        cs_m68k_guard_event event;
+        event.word=report->cpu.word;event.before=before;event.proposed=next;
+        event.kind=CS_M68K_GUARD_WRITE;event.address=CS_STARTUP_MEM_ERR;
+        event.bytes=2;event.access=CS_GUEST_WRITE;
+        if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
+        report->memory=backend.scalar.span(backend.scalar.context,CS_STARTUP_MEM_ERR,2,CS_GUEST_WRITE);
+        if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
+        result_word(before,next,0);
+        event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
+        if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
+        store_word(CS_STARTUP_MEM_ERR,0);
+        store_return(scratch,next);
+        return CS_M68K_OK;
+    }
     cs_startup_heap candidate=phase.running.heap;
     cs_mm_reply reply;
     uint32_t zone,limit;
@@ -613,6 +635,7 @@ void start(void)
         cs_trap_set(&phase.running.traps,0x0a,CS_S1_STARTUP_OPEN_RF_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x11,CS_S1_STARTUP_GET_EOF_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x1e,CS_S1_STARTUP_NEW_PTR_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x57,CS_S1_SET_APPL_BASE_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,15,CS_S1_STARTUP_MOUNT_VOL_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x2e,CS_S1_STARTUP_BLOCK_MOVE_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x52,CS_S1_HIDE_CURSOR_TOKEN)!=CS_TRAP_OK ||

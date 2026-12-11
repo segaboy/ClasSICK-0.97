@@ -303,7 +303,10 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
         return done(report,result);
     }
     int allocating=newptr!=0 && (word&0xf9ffu)==0xa11eu;
-    if(patch!=0 && ((word&0xfe00u)==0xa000u || allocating)){
+    int set_base=init_resources!=0 && word==0xa057u;
+    if(set_base && frame->pc==CS_S1_SET_APPL_BASE_TOKEN)
+        report->cpu.service.target=CS_S1_SET_APPL_BASE_TOKEN;
+    else if(patch!=0 && ((word&0xfe00u)==0xa000u || allocating)){
         uint32_t installed;
         cs_trap_result lookup=cs_trap_get(gateway,(uint16_t)(word&0xffu),&installed);
         if(lookup!=CS_TRAP_OK){report->cpu.service.status=lookup;return done(report,CS_M68K_SERVICE);}
@@ -313,6 +316,8 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
     }
     int setting=word==0xa047u && publish_gateway!=0;
     cs_s1_startup_service_fn native=0;
+    if(set_base && report->cpu.service.target==CS_S1_SET_APPL_BASE_TOKEN)
+        native=newptr;
     if(allocating && report->cpu.service.target==CS_S1_STARTUP_NEW_PTR_TOKEN)
         native=newptr;
     if(word==0xa00fu && report->cpu.service.target==CS_S1_STARTUP_MOUNT_VOL_TOKEN)

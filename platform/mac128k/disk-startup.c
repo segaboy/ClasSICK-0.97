@@ -32,6 +32,7 @@ extern void cs_mac_get_trap_address(void);
 extern void cs_mac_set_trap_address(void);
 extern void cs_mac_startup_stop(void);
 extern void cs_mac_new_ptr(void);
+extern void cs_mac_set_appl_base(void);
 extern void cs_mac_new_ptr_clear(void);
 extern void cs_mac_new_ptr_sys(void);
 extern void cs_mac_new_ptr_sys_clear(void);
@@ -88,6 +89,7 @@ uint32_t cs_mac_trap_target(uint32_t word)
     if(target==(uint32_t)(uintptr_t)cs_mac_get_eof)return word==0xa011u?target:0;
     if(target==(uint32_t)(uintptr_t)cs_mac_mount_vol)return word==0xa00fu?target:0;
     if(target==(uint32_t)(uintptr_t)cs_mac_block_move)return word==0xa02eu?target:0;
+    if(target==(uint32_t)(uintptr_t)cs_mac_set_appl_base)return word==0xa057u?target:0;
     return target>=phase.traps.config.ram_begin && target<phase.traps.config.ram_end?target:0;
 }
 
@@ -315,6 +317,7 @@ int cs_mac_load_startup_disk(void)
         cs_trap_set(&phase.traps,0x11,(uint32_t)(uintptr_t)cs_mac_get_eof)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x195,(uint32_t)(uintptr_t)cs_mac_init_resources)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1e,(uint32_t)(uintptr_t)cs_mac_new_ptr)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x57,(uint32_t)(uintptr_t)cs_mac_set_appl_base)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x0f,(uint32_t)(uintptr_t)cs_mac_mount_vol)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x2e,(uint32_t)(uintptr_t)cs_mac_block_move)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x52,(uint32_t)(uintptr_t)cs_mac_hide_cursor)==CS_TRAP_OK &&

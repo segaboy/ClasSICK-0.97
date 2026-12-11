@@ -214,6 +214,16 @@ cs_mac_screen_size:
     rts
 cs_mac_screen_size_end:
 
+    /* SPEC-0156: a start below the current system-zone end is ignored.
+       The fixed startup profile cannot grow or reset the application zone. */
+    .global cs_mac_set_appl_base
+cs_mac_set_appl_base:
+    cmpa.l #0x10000,%a0
+    bcc.w cs_mac_startup_stop
+    move.w #0,%d0
+    move.w %d0,cs_mac_memory_error
+    rts
+
     /* The trap directory holds the wrappers. A saved wrapper reads the
        current low-memory hook even if the directory has since been patched. */
     .macro cursor_hook slot

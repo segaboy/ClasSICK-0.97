@@ -1,10 +1,10 @@
 # ClasSICK 0.97
 
-On December 2, the normal Macintosh 128K ROM and installed 286 each
-resumed the supplied System Disk after InitResources in three unassisted
-BootHush cold starts. The disk computed 64 bytes per screen row on both.
-Startup stops at SetApplBase, before Finder.
-[Current boot results](docs/development/system-disk-screen-size-20261202.md).
+On December 11, the normal Macintosh 128K ROM and installed 286 each
+passed the supplied System Disk's SetApplBase call in three unassisted
+BootHush cold starts. Startup now stops at the unimplemented GetResource
+request, before Finder. The full System Disk boot remains incomplete.
+[Current boot results](docs/development/system-disk-set-appl-base-20261211.md).
 
 ## Earlier startup milestones
 
