@@ -8,6 +8,7 @@
 #include "../../personality/system1/startup-mount.h"
 #include "../../personality/system1/startup-open.h"
 #include "../../personality/system1/startup-resource-map.h"
+#include "../../personality/system1/startup-get-resource.h"
 
 static union {
     struct {
@@ -26,6 +27,10 @@ static cs_startup_fork_slot fork_candidate;
 static uint32_t online_vcb;
 static cs_mfsv_workspace mount_work __attribute__((section(".mount_work"), aligned(2)));
 static uint8_t map_work[2][2048] __attribute__((section(".map_work"), aligned(2)));
+/* After InitResources succeeds it never runs again, so GetResource owns map_work[0] (the cached raw
+ * map) and map_work[1] (disk staging) from then on. */
+static cs_startup_get_work get_state;
+static uint8_t get_ready;
 extern uint8_t __map_work_end[];
 
 extern void cs_mac_get_trap_address(void);
@@ -40,6 +45,7 @@ extern void cs_mac_mount_vol(void);
 extern void cs_mac_open(void);
 extern void cs_mac_open_rf(void), cs_mac_get_eof(void);
 extern void cs_mac_init_resources(void);
+extern void cs_mac_get_resource(void);
 extern void cs_mac_block_move(void);
 extern void cs_mac_hide_cursor(void), cs_mac_show_cursor(void);
 extern void cs_mac_screen_size(void);
@@ -62,11 +68,15 @@ uint32_t cs_mac_trap_target(uint32_t word)
     int new_ptr = (word & 0xf9ffu) == 0xa11eu;
     int cursor = word == 0xa852u || word == 0xa853u;
     int init_resources = word == 0xa995u;
-    if(((word&0xfe00u)!=0xa000u && !new_ptr && !cursor && !init_resources) ||
-        cs_trap_get(&phase.traps,(uint16_t)(word & (init_resources ? 0x1ffu : 0xffu)),&target)!=CS_TRAP_OK)
+    int get_resource = word == 0xa9a0u;
+    int toolbox = init_resources || get_resource;
+    if(((word&0xfe00u)!=0xa000u && !new_ptr && !cursor && !toolbox) ||
+        cs_trap_get(&phase.traps,(uint16_t)(word & (toolbox ? 0x1ffu : 0xffu)),&target)!=CS_TRAP_OK)
         return 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_init_resources)
         return init_resources ? target : 0;
+    if (target == (uint32_t)(uintptr_t)cs_mac_get_resource)
+        return get_resource ? target : 0;
     if (cursor && (target == (uint32_t)(uintptr_t)cs_mac_hide_cursor ||
                    target == (uint32_t)(uintptr_t)cs_mac_show_cursor ||
                    target == (uint32_t)(uintptr_t)cs_mac_hide_cursor_level ||
@@ -254,6 +264,125 @@ uint32_t cs_mac_initialize_resources(uint32_t stack)
     return resource_fork.reference;
 }
 
+/* GetResource ($A9A0): FUNCTION GetResource(theType: ResType; theID: INTEGER): Handle.
+ * Frame at the original SP: return PC (4), theID (2), theType (4), result long (4).
+ * Guest memory is touched byte-wise: reference records need not be word aligned. */
+#define GET_FRAME_BYTES 14u
+#define GUEST(address) ((volatile uint8_t *)(uintptr_t)(address))
+
+static uint16_t guest_word(const volatile uint8_t *p)
+{
+    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
+
+static uint32_t guest_long(const volatile uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static void put_guest_long(volatile uint8_t *p, uint32_t value)
+{
+    p[0] = (uint8_t)(value >> 24);
+    p[1] = (uint8_t)(value >> 16);
+    p[2] = (uint8_t)(value >> 8);
+    p[3] = (uint8_t)value;
+}
+
+static void get_sink(uint32_t base, uint32_t offset, const uint8_t *bytes, unsigned count)
+{
+    volatile uint8_t *to = GUEST(base + CS_STARTUP_GET_MASTER_BYTES + offset);
+    for (unsigned i = 0; i < count; ++i) to[i] = bytes[i];
+}
+
+/* The only code that makes a loaded resource visible. Authored observers use
+ * this address to prove it is reached after, and only after, every read. */
+__attribute__((noinline)) void cs_mac_get_resource_publish(uint32_t block, uint32_t record, uint32_t result,
+                                 const cs_startup_heap *candidate)
+{
+    put_guest_long(GUEST(block), block + CS_STARTUP_GET_MASTER_BYTES);
+    put_guest_long(GUEST(record + 8u), block);
+    heap = *candidate;
+    put_guest_long(GUEST(result), block);
+    cs_mac_resource_error = 0;
+}
+
+/* Returns 1 once a result is published; 0 stops the profile with no guest byte,
+ * handle slot, heap cursor or global changed. */
+uint32_t cs_mac_get_resource_request(uint32_t stack)
+{
+    uint32_t frame = file_parameter(stack, GET_FRAME_BYTES, 0, 0);
+    uint32_t system = cs_mac_system_map_handle;
+    if (!frame || !online_vcb || !resource_fork.reference || !system || cs_mac_top_map != system ||
+        (system & 1u) || system < CS_STARTUP_SYS_ZONE + CS_MM_CELL_BYTES ||
+        cs_mac_system_ref != resource_fork.reference || cs_mac_current_ref != resource_fork.reference ||
+        !cs_mac_resource_load || overlaps(frame, frame + GET_FRAME_BYTES, CS_RM_TOP_MAP, CS_RM_ERROR + 2u))
+        return 0;
+    const volatile uint8_t *args = GUEST(frame);
+    uint32_t pc = guest_long(args);
+    if ((pc & 1u) || (pc < 0x400000 ? !file_ram_span(pc, 2, 0, 0) : pc >= 0x410000))
+        return 0;
+
+    cs_startup_get_work *work = &get_state;
+    if (!get_ready) {
+        cs_startup_get_reset(work);
+        get_ready = 1;
+    }
+    cs_get_plan plan;
+    cs_get_outcome found = cs_startup_get_locate(work, &volume, &mount_work, &resource_fork,
+        map_work[0], sizeof map_work[0], map_work[1], sizeof map_work[1],
+        guest_long(args + 6), (int16_t)guest_word(args + 4), &plan);
+    if (found == CS_GET_STOP) return 0;
+    uint32_t result = frame + 10u;
+    if (found == CS_GET_ABSENT) {
+        put_guest_long(GUEST(result), 0);
+        cs_mac_resource_error = (uint16_t)CS_STARTUP_GET_NOT_FOUND;
+        return 1;
+    }
+
+    /* The resident map must still be the one InitResources published. */
+    uint32_t map_bytes = work->map_length;
+    uint32_t map_end = system + CS_STARTUP_GET_MASTER_BYTES + map_bytes;
+    if (map_bytes > CS_STARTUP_HEAP_END || map_end > heap.system_next ||
+        (guest_long(GUEST(system)) & 0x00ffffffu) != system + CS_STARTUP_GET_MASTER_BYTES ||
+        overlaps(frame, frame + GET_FRAME_BYTES, system, map_end))
+        return 0;
+    volatile uint8_t *record = GUEST(system + CS_STARTUP_GET_MASTER_BYTES + plan.record);
+    if (guest_word(record) != plan.id || record[4] != plan.attributes) return 0;
+
+    uint32_t existing = guest_long(record + 8);
+    if (existing) {
+        if (!cs_startup_get_resident(&heap, existing, plan.length) ||
+            (guest_long(GUEST(existing)) & 0x00ffffffu) != existing + CS_STARTUP_GET_MASTER_BYTES)
+            return 0;
+        put_guest_long(GUEST(result), existing);
+        cs_mac_resource_error = 0;
+        return 1;
+    }
+
+    cs_startup_heap candidate = heap;
+    cs_mm_reply reply;
+    if (!cs_startup_get_allocate(&candidate, cs_startup_get_zone(plan.attributes, cs_mac_current_zone),
+                                 cs_mac_application_limit, plan.length, &reply))
+        return 0;
+    if (reply.code) {
+        put_guest_long(GUEST(result), 0);
+        cs_mac_resource_error = (uint16_t)reply.code;
+        return 1;
+    }
+    uint32_t block = reply.value, block_end = block + cs_startup_get_extent(plan.length);
+    if (overlaps(block, block_end, frame, frame + GET_FRAME_BYTES) ||
+        (pc < 0x400000 && overlaps(block, block_end, pc & 0x1ffffu, (pc & 0x1ffffu) + 2u)))
+        return 0;
+    /* Verify pass first: a late read failure leaves even the free block untouched.
+     * A copy-pass failure would mean the medium changed mid-call; it still stops
+     * with nothing published, leaving only unreferenced free-heap bytes written. */
+    if (!cs_startup_get_stream(work, &plan, 0, 0) ||
+        !cs_startup_get_stream(work, &plan, get_sink, block))
+        return 0;
+    cs_mac_get_resource_publish(block, (uint32_t)(uintptr_t)record, result, &candidate);
+    return 1;
+}
+
 uint32_t cs_mac_trap_get_value(uint32_t number)
 {
     uint32_t target;
@@ -316,6 +445,7 @@ int cs_mac_load_startup_disk(void)
         cs_trap_set(&phase.traps,0x0a,(uint32_t)(uintptr_t)cs_mac_open_rf)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x11,(uint32_t)(uintptr_t)cs_mac_get_eof)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x195,(uint32_t)(uintptr_t)cs_mac_init_resources)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x1a0,(uint32_t)(uintptr_t)cs_mac_get_resource)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1e,(uint32_t)(uintptr_t)cs_mac_new_ptr)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x57,(uint32_t)(uintptr_t)cs_mac_set_appl_base)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x0f,(uint32_t)(uintptr_t)cs_mac_mount_vol)==CS_TRAP_OK &&

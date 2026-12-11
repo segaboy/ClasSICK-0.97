@@ -5355,3 +5355,8 @@ identify the fixed pixel dimensions, ScreenRow and Scratch8.
 
 The [published Memory Manager contract](records/SRC-0638-startup-set-appl-base.md)
 specifies that a requested application start below the system-zone end is ignored.
+
+## SRC-0639 - GetResource's published interface
+
+The [published GetResource contract](records/SRC-0639-startup-get-resource.md)
+specifies the Handle result, NIL for an absent resource, ResError and the sysHeap attribute.

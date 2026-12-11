@@ -6,6 +6,12 @@ BootHush cold starts. Startup now stops at the unimplemented GetResource
 request, before Finder. The full System Disk boot remains incomplete.
 [Current boot results](docs/development/system-disk-set-appl-base-20261211.md).
 
+Later on December 11, an unqualified Linux developer build with a disk-backed
+GetResource answered the selected disk's first resource request on both targets
+under a Linux BootHush; the next unimplemented service is InitFonts. The pinned
+Windows qualification has not been run and nothing has booted.
+[Developer-build receipt](docs/development/system-disk-get-resource-20261211.md).
+
 ## Earlier startup milestones
 
 Next milestone, 2026-11-17: boot the owner-selected Macintosh System Disk against

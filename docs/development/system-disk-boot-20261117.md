@@ -346,6 +346,11 @@ ignored SetApplBase request in three unassisted cold starts per target.
 GetResource is the next unimplemented service; Finder/full boot and persistence
 remain open. [Current receipt](system-disk-set-appl-base-20261211.md).
 
+Developer-build update, 2026-12-11: a disk-backed GetResource passes authored
+cases and the selected disk's first request on both targets under a Linux
+BootHush (not the pinned toolchains). The next unimplemented service is
+InitFonts. [Receipt](system-disk-get-resource-20261211.md).
+
 BootHush 0e9579224364257e6b2c32263561bf07ecaad573 adds the opt-in
 `--mac-floppy-state 1` snapshot: modeled media, motor, track/controller state
 and six device-activity counters, with no media bytes and no guest side effects.

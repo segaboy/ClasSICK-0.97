@@ -14,7 +14,7 @@ boot, labels, sha = cursor.boot, cursor.labels, cursor.sha
 OBSERVER = "20c4e0e49372554e43c1409704ff51b54aca7f285cb93685dc5bb6c808905569"
 STATUS = {2:"address", 3:"mode", 4:"unsupported-instruction", 5:"service", 6:"policy"}
 NATIVE = {"NewPtr","PBOpen","PBMountVol","PBOpenRF","PBGetEOF","BlockMove","GetTrapAddress",
-          "SetTrapAddress","HideCursor","ShowCursor","InitResources","SetApplBase"}
+          "SetTrapAddress","HideCursor","ShowCursor","InitResources","SetApplBase","GetResource"}
 
 
 def fields(row, spans):
@@ -110,11 +110,11 @@ def run(args):
         index=authored.index(tail,510,1024)
         # Make the zero-argument Pascal result slot explicit and consume it
         # before the independently known named call at the next boundary.
-        authored[index:index+12]=bytes.fromhex("a02e 558f a995 548f a9a0 60fe")
+        authored[index:index+12]=bytes.fromhex("a02e 558f a995 548f a8fe 60fe")
         control_disk=tmp/"return.img"
         control_disk.write_bytes(authored.ljust(1228800,b"\0"))
         control=after_return(exe,fixed,control_disk,checkpoints,catalog)
-        if control["service"]!="GetResource" or control["category"]!="unhandled-trap":
+        if control["service"]!="InitFonts" or control["category"]!="unhandled-trap":
             raise ValueError("post-return authored classification differed")
         if sha(original)!=boot.SELECTED:
             raise ValueError("unrecognized original runtime input")

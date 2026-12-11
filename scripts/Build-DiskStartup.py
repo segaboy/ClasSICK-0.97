@@ -23,8 +23,10 @@ SHARED = ["core/storage/block-read.c", "core/storage/mac-boot-header.c",
           "core/storage/mfs-read.c", "core/storage/mfs-volume.c",
           "personality/system1/startup-globals.c", "personality/system1/startup-heap.c",
           "personality/system1/startup-mount.c", "personality/system1/startup-open.c",
-          "personality/system1/startup-resource-map.c", "personality/system1/startup-resource-init.c"]
-MAC = [*SHARED, "core/services/traps.c", "arch/m68k/disk-startup-reset.S", "platform/mac128k/iwm-read.c",
+          "personality/system1/startup-resource-map.c", "personality/system1/startup-resource-init.c",
+          "personality/system1/startup-get-resource.c"]
+MAC = [*SHARED, "core/services/traps.c", "arch/m68k/disk-startup-reset.S",
+       "arch/m68k/disk-startup-get-resource.S", "platform/mac128k/iwm-read.c",
        "platform/mac128k/iwm-capture.S", "platform/mac128k/startup-floppy.c", "platform/mac128k/disk-startup.c"]
 PC = [*SHARED, "core/cpu/m68k.c", "core/cpu/m68k-bus.c", "core/memory/guest.c",
       "core/services/traps.c", "platform/pc286/banked-guest.c", "platform/pc286/m68k-banked.c",
@@ -74,7 +76,8 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
         pc_sources = ["probes/pc286/init-resources.c" if path == "platform/pc286/disk-startup.c"
                       else path for path in pc_sources]
         mac_sources = ["probes/mac128k/startup-resource-adapter.c" if path == "platform/mac128k/disk-startup.c"
-                       else path for path in MAC] + ["probes/mac128k/startup-resource-entry.S"]
+                       else path for path in MAC] + [
+                           "probes/mac128k/startup-resource-entry.S"]
         mac_flags = ["-Wl,--wrap=cs_mac_trap_target"]
     inputs = source_hashes(pc_sources, mac_sources)
     native, identity = inspect(m68k_bin)
@@ -150,6 +153,9 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
         if not resource_probe:
             service_pcs["init_resources_pc"] = symbols["cs_mac_init_resources"]
             service_pcs["init_resources_return_pc"] = symbols["cs_mac_init_resources_return"]
+            service_pcs["get_resource_pc"] = symbols["cs_mac_get_resource"]
+            service_pcs["get_resource_return_pc"] = symbols["cs_mac_get_resource_return"]
+            service_pcs["get_resource_publish_pc"] = symbols["cs_mac_get_resource_publish"]
         if image[move_return:move_return+2] != bytes.fromhex("4e75"):
             raise ValueError("expected RTS at the successful Mac BlockMove return")
         if (len(image) != symbols["__rom_end"]-0x400000 or len(image) > 65536 or
@@ -184,8 +190,10 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
         native_pcs = {}
         resource_pcs = [] if resource_probe else [
             ("init_resources_pc", "cs_pc286_init_resources_"),
-            ("init_resources_publish_pc", "cs_pc286_publish_resources_")]
-        step_symbol = "cs_s1_banked_fork_step_" if resource_probe else "cs_s1_banked_resource_step_"
+            ("init_resources_publish_pc", "cs_pc286_publish_resources_"),
+            ("get_resource_pc", "cs_pc286_get_resource_"),
+            ("get_resource_publish_pc", "cs_pc286_publish_get_resource_")]
+        step_symbol = "cs_s1_banked_fork_step_" if resource_probe else "cs_s1_banked_get_resource_step_"
         for field, name in (("startup_step_pc", step_symbol), *resource_pcs,
                             ("open_pc", "cs_pc286_startup_open_"),
                             ("open_not_found_pc", "cs_pc286_open_not_found_"),

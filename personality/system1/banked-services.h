@@ -100,4 +100,17 @@ cs_m68k_result cs_s1_banked_resource_step(const cs_m68k_transfer_backend *backen
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
     cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
     cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,cs_s1_startup_service_fn init_resources);
+
+/* GetResource ($A9A0). The last callback receives the address of the caller's result
+ * long; the ID word lies 6 bytes below it and the type long 4 bytes below it. A RAM
+ * patch on slot 0x1a0 takes priority, otherwise only this token enters native code.
+ * A trap-word call finishes with its arguments popped (a7 + 6). A token call has its
+ * return PC moved over them, so the entry's RTS lands on the result. */
+#define CS_S1_GET_RESOURCE_TOKEN UINT32_C(0x40002a)
+cs_m68k_result cs_s1_banked_get_resource_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource);
 #endif

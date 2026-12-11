@@ -9,6 +9,7 @@
 #include "../../personality/system1/startup-mount.h"
 #include "../../personality/system1/startup-open.h"
 #include "../../personality/system1/startup-resource-map.h"
+#include "../../personality/system1/startup-get-resource.h"
 
 static cs_pc286_m68k_memory memory;
 static cs_m68k_transfer_backend backend;
@@ -54,6 +55,7 @@ static const uint8_t cursor_entries[]={
 };
 static const uint8_t resource_entry[]={0xa9,0x95,0x4e,0x75};
 static const uint8_t set_base_entry[]={0xa0,0x57,0x4e,0x75};
+static const uint8_t get_resource_entry[]={0xa9,0xa0,0x4e,0x75};
 /* The paired build extracts this position-independent leaf from our Mac image. */
 #include <startup-screen-size.h>
 #define SCREEN_SIZE_ENTRY UINT32_C(0x400100)
@@ -66,6 +68,10 @@ static const uint8_t *startup_entry(uint32_t at,unsigned *remaining)
     offset=at-CS_S1_INIT_RESOURCES_TOKEN;
     if(offset<sizeof resource_entry){
         *remaining=(unsigned)(sizeof resource_entry-offset);return resource_entry+(unsigned)offset;
+    }
+    offset=at-CS_S1_GET_RESOURCE_TOKEN;
+    if(offset<sizeof get_resource_entry){
+        *remaining=(unsigned)(sizeof get_resource_entry-offset);return get_resource_entry+(unsigned)offset;
     }
     if(at>=CS_S1_SET_APPL_BASE_TOKEN && at-CS_S1_SET_APPL_BASE_TOKEN<sizeof set_base_entry){
         offset=at-CS_S1_SET_APPL_BASE_TOKEN;
@@ -511,6 +517,10 @@ cs_m68k_result cs_pc286_startup_block_move(const cs_trap_frame *before,
 /* Native I/O workspace never aliases guest RAM. Both buffers remain private
  * until all map, stack, global and control-flow checks have succeeded. */
 static uint8_t init_map[2048],init_staging[2048];
+/* InitResources never runs again once it succeeds, so GetResource owns both buffers from then on:
+ * init_map keeps the cached raw map and init_staging serves disk reads. */
+static cs_startup_get_work get_work;
+static uint8_t get_ready;
 
 static int code_overlaps(uint32_t at,unsigned bytes,uint32_t pc)
 {
@@ -607,6 +617,140 @@ cs_m68k_result cs_pc286_init_resources(const cs_trap_frame *before,cs_trap_frame
     return CS_M68K_OK;
 }
 
+/* GetResource ($A9A0): FUNCTION GetResource(theType: ResType; theID: INTEGER): Handle.
+ * `result` is the address of the caller's result long. The ID word sits 6 bytes
+ * below it and the type long 4 bytes below it. A saved-entry call (token) also
+ * has the return PC at the old stack top. Both shapes finish with a7 six bytes
+ * higher: a trap-word call popped its arguments, and a token call has its return
+ * PC moved over them so the entry's RTS lands on the result. */
+static void get_sink(uint32_t base,uint32_t offset,const uint8_t *bytes,unsigned count)
+{
+    copy_to_ram(base+4u+offset,bytes,count);
+}
+
+/* The only code that makes a loaded resource visible. Reached after every read
+ * and every admitted write; observers can stop here to prove that ordering. */
+void cs_pc286_publish_get_resource(uint32_t block,uint32_t record,uint32_t result,
+                                   const cs_startup_heap *candidate)
+{
+    store_long(block,block+4);
+    store_long(record+8,block);
+    phase.running.heap=*candidate;
+    store_word(CS_RM_ERROR,0);
+    store_long(result,block);
+}
+
+cs_m68k_result cs_pc286_get_resource(const cs_trap_frame *before,cs_trap_frame *next,
+    cs_m68k_bus_report *report,uint32_t result,const cs_m68k_guard *guard)
+{
+    const int direct=before->pc==CS_S1_GET_RESOURCE_TOKEN;
+    const uint32_t sp=before->a[7],frame_bytes=direct?14UL:10UL;
+    cs_m68k_guard_event event;
+    cs_m68k_result status;
+    cs_get_plan plan;
+    cs_startup_heap candidate;
+    cs_mm_reply reply;
+    uint32_t type,caller=0,map,map_end,record,existing,block=0,extent=0,zone,limit,value=0;
+    uint16_t code=0;
+    int16_t id;
+    if(!phase.running.online_vcb || !resource_fork.reference || sp<0x828UL ||
+       overlaps(sp,frame_bytes,CS_RM_TOP_MAP,CS_RM_ERROR+2-CS_RM_TOP_MAP))
+        return CS_M68K_POLICY;
+    event.word=report->cpu.word;event.before=before;event.proposed=next;
+    status=service_access(report,guard,&event,CS_M68K_GUARD_READ,result-6,6);
+    if(status!=CS_M68K_OK)return status;
+    id=(int16_t)load_word(result-6);type=load_long(result-4);
+    if(direct){
+        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,sp,4);
+        if(status!=CS_M68K_OK)return status;
+        caller=load_long(sp);
+    }
+    status=service_access(report,guard,&event,CS_M68K_GUARD_READ,CS_RM_TOP_MAP,12);
+    if(status!=CS_M68K_OK)return status;
+    status=service_access(report,guard,&event,CS_M68K_GUARD_READ,CS_RM_LOAD,4);
+    if(status!=CS_M68K_OK)return status;
+    map=load_long(CS_RM_SYS_HANDLE);
+    if(!map || (map&1u) || map<CS_STARTUP_SYS_ZONE+CS_MM_CELL_BYTES || load_long(CS_RM_TOP_MAP)!=map ||
+       load_word(CS_RM_SYS_REF)!=resource_fork.reference ||
+       load_word(CS_RM_CURRENT_REF)!=resource_fork.reference || !load_word(CS_RM_LOAD))
+        return CS_M68K_POLICY;
+    if(!init_span(result,4,before,result,caller) || !init_span(CS_RM_ERROR,2,before,result,caller) ||
+       (direct && !init_span(sp+6,4,before,result,caller)))
+        return CS_M68K_POLICY;
+
+    if(!get_ready){cs_startup_get_reset(&get_work);get_ready=1;}
+    switch(cs_startup_get_locate(&get_work,&phase.running.volume,&phase.running.workspace,
+                                 &resource_fork,init_map,sizeof init_map,init_staging,sizeof init_staging,
+                                 type,id,&plan)){
+    case CS_GET_FOUND:break;
+    case CS_GET_ABSENT:code=(uint16_t)CS_STARTUP_GET_NOT_FOUND;goto settle;
+    default:return CS_M68K_POLICY;
+    }
+    map_end=map+CS_STARTUP_GET_MASTER_BYTES+get_work.map_length;
+    if(get_work.map_length>CS_STARTUP_HEAP_END || map_end>phase.running.heap.system_next ||
+       overlaps(sp,frame_bytes,map,map_end-map))
+        return CS_M68K_POLICY;
+    record=map+CS_STARTUP_GET_MASTER_BYTES+plan.record;
+    status=service_access(report,guard,&event,CS_M68K_GUARD_READ,map,4);
+    if(status!=CS_M68K_OK)return status;
+    status=service_access(report,guard,&event,CS_M68K_GUARD_READ,record,12);
+    if(status!=CS_M68K_OK)return status;
+    if((load_long(map)&0x00ffffffUL)!=map+CS_STARTUP_GET_MASTER_BYTES ||
+       load_word(record)!=plan.id || *bank_address(record+4)!=plan.attributes)
+        return CS_M68K_POLICY;
+    existing=load_long(record+8);
+    if(existing){
+        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,existing,4);
+        if(status!=CS_M68K_OK)return status;
+        if(!cs_startup_get_resident(&phase.running.heap,existing,plan.length) ||
+           (load_long(existing)&0x00ffffffUL)!=existing+CS_STARTUP_GET_MASTER_BYTES)
+            return CS_M68K_POLICY;
+        value=existing;goto settle;
+    }
+    status=service_access(report,guard,&event,CS_M68K_GUARD_READ,0x118,4);
+    if(status!=CS_M68K_OK)return status;
+    zone=load_long(0x118);
+    status=service_access(report,guard,&event,CS_M68K_GUARD_READ,0x130,4);
+    if(status!=CS_M68K_OK)return status;
+    limit=load_long(0x130);
+    candidate=phase.running.heap;
+    if(!cs_startup_get_allocate(&candidate,cs_startup_get_zone(plan.attributes,zone),limit,plan.length,&reply))
+        return CS_M68K_POLICY;
+    if(reply.code){code=(uint16_t)reply.code;goto settle;}
+    block=reply.value;extent=cs_startup_get_extent(plan.length);
+    if(!init_span(block,(unsigned)extent,before,result,caller) || !init_span(record+8,4,before,result,caller) ||
+       overlaps(block,extent,result,4))
+        return CS_M68K_POLICY;
+    status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,block,extent);
+    if(status!=CS_M68K_OK)return status;
+    status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,record+8,4);
+    if(status!=CS_M68K_OK)return status;
+settle:
+    status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,CS_RM_ERROR,2);
+    if(status!=CS_M68K_OK)return status;
+    status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,result,4);
+    if(status!=CS_M68K_OK)return status;
+    if(direct){
+        status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,sp+6,4);
+        if(status!=CS_M68K_OK)return status;
+    }
+    next->pc=before->pc+2;next->a[7]=sp+6;
+    /* Verify every payload byte, then copy it into the still unreferenced block. A
+     * failure here leaves at most free-heap bytes written and nothing published. */
+    if(block && (!cs_startup_get_stream(&get_work,&plan,0,0) ||
+                 !cs_startup_get_stream(&get_work,&plan,get_sink,block)))
+        return CS_M68K_POLICY;
+    event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
+    if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
+    if(direct)store_long(sp+6,caller);
+    if(block)cs_pc286_publish_get_resource(block,record,result,&candidate);
+    else{
+        store_word(CS_RM_ERROR,code);
+        store_long(result,value);
+    }
+    return CS_M68K_OK;
+}
+
 void start(void)
 {
     static const cs_m68k_guard guard={allow,NULL,0};
@@ -631,6 +775,7 @@ void start(void)
     store_word(CS_S1_CURSOR_STATE,0xffffu);
     if(cs_trap_init(&phase.running.traps,&directory)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x195,CS_S1_INIT_RESOURCES_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x1a0,CS_S1_GET_RESOURCE_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0,CS_S1_STARTUP_OPEN_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x0a,CS_S1_STARTUP_OPEN_RF_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x11,CS_S1_STARTUP_GET_EOF_TOKEN)!=CS_TRAP_OK ||
@@ -646,7 +791,8 @@ void start(void)
     for(unsigned i=0;i<sizeof phase.running.patches;++i)state[i]=0;
     cpu.pc=0x8002;cpu.a[0]=0x8000;cpu.a[7]=0x7800;cpu.sr=0x2700;
     for(;;)
-        if(cs_s1_banked_resource_step(&backend,&phase.running.traps,&cpu,&report,&stack,&guard,
+        if(cs_s1_banked_get_resource_step(&backend,&phase.running.traps,&cpu,&report,&stack,&guard,
                 &phase.running.patches,cs_pc286_startup_new_ptr,cs_pc286_startup_mount_vol,
-                cs_pc286_startup_block_move,cs_pc286_startup_open,cs_pc286_init_resources)!=CS_M68K_OK)fail(0xd2);
+                cs_pc286_startup_block_move,cs_pc286_startup_open,cs_pc286_init_resources,
+                cs_pc286_get_resource)!=CS_M68K_OK)fail(0xd2);
 }
