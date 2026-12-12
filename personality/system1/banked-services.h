@@ -72,6 +72,7 @@ cs_m68k_result cs_s1_banked_volume_step(const cs_m68k_transfer_backend *backend,
 #define CS_S1_STARTUP_OPEN_TOKEN UINT32_C(0x40001a)
 #define CS_S1_STARTUP_OPEN_RF_TOKEN UINT32_C(0x40001c)
 #define CS_S1_STARTUP_GET_EOF_TOKEN UINT32_C(0x40001e)
+#define CS_S1_STARTUP_CLOSE_TOKEN UINT32_C(0x400020)
 cs_m68k_result cs_s1_banked_disk_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
@@ -113,4 +114,51 @@ cs_m68k_result cs_s1_banked_get_resource_step(const cs_m68k_transfer_backend *ba
     cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
     cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
     cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource);
+/* InitFonts ($A8FE): a Pascal procedure with no argument and no result. The last callback
+ * receives the address just past the call's own return PC (the caller's stack top once it
+ * returns). A RAM patch on slot 0x0fe takes priority, otherwise only this token enters native
+ * code. Both a trap-word call and a token call finish with the stack as it was. */
+#define CS_S1_INIT_FONTS_TOKEN UINT32_C(0x40002e)
+cs_m68k_result cs_s1_banked_init_fonts_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts);
+/* SysError ($A9C9): a Pascal procedure whose single INTEGER argument arrives in D0. The last callback receives
+ * the address just past the call's own return PC. A RAM patch on slot 0x1c9 takes priority, otherwise only this
+ * token enters native code. Both a trap-word call and a token call finish with the stack as it was. */
+#define CS_S1_SYS_ERROR_TOKEN UINT32_C(0x400032)
+cs_m68k_result cs_s1_banked_sys_error_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error);
+/* NewHandle ($A122 with the SYS and CLEAR flags, SPEC-0161). Only this profile admits it: the existing heap
+ * callback handles the word as well as NewPtr. A RAM patch on slot 0x22 takes priority, otherwise only this
+ * token enters native code. Other profiles refuse the word as before. */
+#define CS_S1_STARTUP_NEW_HANDLE_TOKEN UINT32_C(0x400034)
+cs_m68k_result cs_s1_banked_new_handle_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error);
+
+/* InitApplZone ($A02C, SPEC-0162). A superset of the NewHandle profile: the same heap callback also
+ * handles this word. A RAM patch on slot 0x2c takes priority, otherwise only this token enters native
+ * code. Other profiles refuse the word as before. */
+#define CS_S1_STARTUP_INIT_APPL_ZONE_TOKEN UINT32_C(0x400036)
+cs_m68k_result cs_s1_banked_init_appl_zone_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error);
+
 #endif

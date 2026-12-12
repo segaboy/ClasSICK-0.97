@@ -351,6 +351,32 @@ cases and the selected disk's first request on both targets under a Linux
 BootHush (not the pinned toolchains). The next unimplemented service is
 InitFonts. [Receipt](system-disk-get-resource-20261211.md).
 
+Developer-build update, 2026-12-12: InitFonts loads the system font resource from
+the mounted disk and returns on both targets under a Linux BootHush (not the
+pinned toolchains). SysError followed it (see below).
+[Receipt](system-disk-init-fonts-20261212.md).
+
+Developer-build update, 2026-12-12: the startup SysError greeting is accepted
+(not drawn) on both targets; the next request on the selected disk is a data-fork
+Open of the System file, which is not yet implemented.
+[Receipt](system-disk-sys-error-20261212.md).
+
+Developer-build update, 2026-12-12: a read-only data-fork Open and its Close are
+serviced on both targets (the selected disk's Open of the System file returns, and
+so does the Close); the next request is a NewHandle with the system-heap and clear
+flags, which is not yet implemented.
+[Receipt](system-disk-data-fork-20261212.md).
+
+Developer-build update, 2026-12-12: NewHandle allocates from the startup heap on
+both targets (the selected disk's system-heap, cleared request returns); the next
+request is InitApplZone, which is not yet implemented.
+[Receipt](system-disk-new-handle-20261212.md).
+
+Developer-build update, 2026-12-12: InitApplZone resets the application zone on both
+targets (the selected disk's request after NewHandle returns); the next request, A04F,
+is not yet implemented, and the 286 payload has 92 bytes of headroom.
+[Receipt](system-disk-init-appl-zone-20261212.md).
+
 BootHush 0e9579224364257e6b2c32263561bf07ecaad573 adds the opt-in
 `--mac-floppy-state 1` snapshot: modeled media, motor, track/controller state
 and six device-activity counters, with no media bytes and no guest side effects.

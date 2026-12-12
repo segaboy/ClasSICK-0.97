@@ -334,6 +334,36 @@ cs_mac_new_ptr_failure:
     move.w cs_mac_memory_error,%d0
     rts
 
+    /* NewHandle shares the allocation path: the pushed word selects the handle rules and the SYS and CLEAR flags. */
+    .global cs_mac_new_handle
+cs_mac_new_handle:
+    move.l #0xa122,-(%sp)
+    bra.s .Lnew_ptr
+    .global cs_mac_new_handle_clear
+cs_mac_new_handle_clear:
+    move.l #0xa322,-(%sp)
+    bra.s .Lnew_ptr
+    .global cs_mac_new_handle_sys
+cs_mac_new_handle_sys:
+    move.l #0xa522,-(%sp)
+    bra.s .Lnew_ptr
+    .global cs_mac_new_handle_sys_clear
+cs_mac_new_handle_sys_clear:
+    move.l #0xa722,-(%sp)
+    bra.s .Lnew_ptr
+
+    /* SPEC-0162: InitApplZone. The C helper discards the application zone, makes it current and
+       clears the memory-error word; every register and the caller's flags are preserved except D0. */
+    .global cs_mac_init_appl_zone
+cs_mac_init_appl_zone:
+    move.w %sr,-(%sp)
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    jsr cs_mac_reset_application_zone
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
+    move.w (%sp)+,%ccr
+    clr.w %d0
+    rts
+
     /* Synchronous file services use the private IWM stack. Pass the
        exact live guest return span so their parameter writes cannot alias it. */
     .macro file_request routine, selector
@@ -422,6 +452,11 @@ cs_mac_open_rf:
     bra.w .Lfile_status
 cs_mac_get_eof:
     file_request cs_mac_get_eof_request
+    bra.w .Lfile_status
+
+    .global cs_mac_close
+cs_mac_close:
+    file_request cs_mac_close_request
     bra.w .Lfile_status
 
     /* D0 has a validated positive count. D2/D3 delimit this invocation's

@@ -10,6 +10,8 @@
 #include "../../personality/system1/startup-open.h"
 #include "../../personality/system1/startup-resource-map.h"
 #include "../../personality/system1/startup-get-resource.h"
+#include "../../personality/system1/startup-init-fonts.h"
+#include "../../personality/system1/startup-sys-error.h"
 
 static cs_pc286_m68k_memory memory;
 static cs_m68k_transfer_backend backend;
@@ -18,6 +20,7 @@ static cs_trap_frame cpu;
 static cs_pc286_floppy floppy;
 static cs_block_device disk;
 static cs_startup_fork_slot resource_fork;
+static cs_startup_data_fork data_fork;
 /* The loader zeroes BSS. Only the active union member lives past startup. */
 static union {
     struct {
@@ -56,6 +59,8 @@ static const uint8_t cursor_entries[]={
 static const uint8_t resource_entry[]={0xa9,0x95,0x4e,0x75};
 static const uint8_t set_base_entry[]={0xa0,0x57,0x4e,0x75};
 static const uint8_t get_resource_entry[]={0xa9,0xa0,0x4e,0x75};
+static const uint8_t init_fonts_entry[]={0xa8,0xfe,0x4e,0x75};
+static const uint8_t sys_error_entry[]={0xa9,0xc9,0x4e,0x75};
 /* The paired build extracts this position-independent leaf from our Mac image. */
 #include <startup-screen-size.h>
 #define SCREEN_SIZE_ENTRY UINT32_C(0x400100)
@@ -72,6 +77,14 @@ static const uint8_t *startup_entry(uint32_t at,unsigned *remaining)
     offset=at-CS_S1_GET_RESOURCE_TOKEN;
     if(offset<sizeof get_resource_entry){
         *remaining=(unsigned)(sizeof get_resource_entry-offset);return get_resource_entry+(unsigned)offset;
+    }
+    offset=at-CS_S1_INIT_FONTS_TOKEN;
+    if(offset<sizeof init_fonts_entry){
+        *remaining=(unsigned)(sizeof init_fonts_entry-offset);return init_fonts_entry+(unsigned)offset;
+    }
+    offset=at-CS_S1_SYS_ERROR_TOKEN;
+    if(offset<sizeof sys_error_entry){
+        *remaining=(unsigned)(sizeof sys_error_entry-offset);return sys_error_entry+(unsigned)offset;
     }
     if(at>=CS_S1_SET_APPL_BASE_TOKEN && at-CS_S1_SET_APPL_BASE_TOKEN<sizeof set_base_entry){
         offset=at-CS_S1_SET_APPL_BASE_TOKEN;
@@ -192,9 +205,11 @@ static void result_word(const cs_trap_frame *before,cs_trap_frame *next,uint16_t
 cs_m68k_result cs_pc286_startup_new_ptr(const cs_trap_frame *before,
     cs_trap_frame *next,cs_m68k_bus_report *report,uint32_t scratch,const cs_m68k_guard *guard)
 {
-    if(report->cpu.word==0xa057u){
-        /* The system zone never shrinks. No guest pointer is dereferenced. */
-        if(before->a[0]>=CS_STARTUP_APP_ZONE)return CS_M68K_POLICY;
+    if(report->cpu.word==0xa057u || report->cpu.word==0xa02cu){
+        /* SetApplBase: the system zone never shrinks and no guest pointer is dereferenced.
+         * InitApplZone (SPEC-0162) also makes the application zone current and discards its blocks. */
+        const int init_zone=report->cpu.word==0xa02cu;
+        if(!init_zone && before->a[0]>=CS_STARTUP_APP_ZONE)return CS_M68K_POLICY;
         cs_m68k_guard_event event;
         event.word=report->cpu.word;event.before=before;event.proposed=next;
         event.kind=CS_M68K_GUARD_WRITE;event.address=CS_STARTUP_MEM_ERR;
@@ -202,9 +217,16 @@ cs_m68k_result cs_pc286_startup_new_ptr(const cs_trap_frame *before,
         if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
         report->memory=backend.scalar.span(backend.scalar.context,CS_STARTUP_MEM_ERR,2,CS_GUEST_WRITE);
         if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
+        if(init_zone){
+            event.address=0x118;event.bytes=4;
+            if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
+            report->memory=backend.scalar.span(backend.scalar.context,0x118,4,CS_GUEST_WRITE);
+            if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
+        }
         result_word(before,next,0);
         event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
         if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
+        if(init_zone){store_long(0x118,CS_STARTUP_APP_ZONE);cs_startup_init_appl_zone(&phase.running.heap);}
         store_word(CS_STARTUP_MEM_ERR,0);
         store_return(scratch,next);
         return CS_M68K_OK;
@@ -222,16 +244,29 @@ cs_m68k_result cs_pc286_startup_new_ptr(const cs_trap_frame *before,
     if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
     report->memory=backend.scalar.read(backend.scalar.context,0x130,4,CS_GUEST_READ,&limit);
     if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
-    if(!cs_startup_new_ptr(&candidate,zone,limit,report->cpu.word,before->d[0],&reply))
+    const int handle=(report->cpu.word&0xf9ffu)==0xa122u;
+    if(!(handle?cs_startup_new_handle(&candidate,zone,limit,report->cpu.word,before->d[0],&reply)
+               :cs_startup_new_ptr(&candidate,zone,limit,report->cpu.word,before->d[0],&reply)))
         return CS_M68K_POLICY;
 
+    /* A handle is its master pointer followed by the payload; CLEAR zeroes only the payload. */
+    const uint32_t payload=reply.value+(handle?CS_STARTUP_HANDLE_MASTER_BYTES:0u);
     uint32_t clear=reply.code==0 && (report->cpu.word&0x0200u)?before->d[0]:0;
+    if(handle && reply.code==0){
+        if(reply.value<scratch+6 && scratch<reply.value+CS_STARTUP_HANDLE_MASTER_BYTES)return CS_M68K_POLICY;
+        event.kind=CS_M68K_GUARD_WRITE;event.address=reply.value;event.bytes=CS_STARTUP_HANDLE_MASTER_BYTES;
+        event.access=CS_GUEST_WRITE;
+        if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
+        report->memory=backend.scalar.span(backend.scalar.context,reply.value,CS_STARTUP_HANDLE_MASTER_BYTES,
+            CS_GUEST_WRITE);
+        if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
+    }
     if(clear){
         /* The hardware frame is live until return and cannot be zeroed. */
-        if(reply.value<scratch+6 && scratch<reply.value+clear)return CS_M68K_POLICY;
-        event.kind=CS_M68K_GUARD_WRITE;event.address=reply.value;event.bytes=clear;event.access=CS_GUEST_WRITE;
+        if(payload<scratch+6 && scratch<payload+clear)return CS_M68K_POLICY;
+        event.kind=CS_M68K_GUARD_WRITE;event.address=payload;event.bytes=clear;event.access=CS_GUEST_WRITE;
         if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
-        report->memory=backend.scalar.span(backend.scalar.context,reply.value,clear,CS_GUEST_WRITE);
+        report->memory=backend.scalar.span(backend.scalar.context,payload,clear,CS_GUEST_WRITE);
         if(report->memory!=CS_GUEST_OK)return CS_M68K_ADDRESS;
     }
     event.kind=CS_M68K_GUARD_WRITE;event.address=CS_STARTUP_MEM_ERR;event.bytes=2;event.access=CS_GUEST_WRITE;
@@ -246,7 +281,8 @@ cs_m68k_result cs_pc286_startup_new_ptr(const cs_trap_frame *before,
 
     /* The outer dispatcher preflighted all six scratch bytes. Use only
      * stable ordinary RAM now; none of these stores can subsequently fail. */
-    clear_ram(reply.value,clear);
+    if(handle && code==0)store_long(reply.value,payload);
+    clear_ram(payload,clear);
     store_word(CS_STARTUP_MEM_ERR,code);
     store_return(scratch,next);
     phase.running.heap=candidate;
@@ -404,6 +440,7 @@ cs_m68k_result cs_pc286_startup_open(const cs_trap_frame *before,cs_trap_frame *
     uint32_t logical=before->a[0],pb=logical&0x1ffffUL,eof=0;
     uint16_t word=report->cpu.word;
     cs_startup_fork_slot candidate;
+    cs_startup_data_fork data_next;
     cs_m68k_guard_event event;
     int32_t code;
     event.word=word;event.before=before;event.proposed=next;
@@ -411,14 +448,15 @@ cs_m68k_result cs_pc286_startup_open(const cs_trap_frame *before,cs_trap_frame *
         return CS_M68K_POLICY;
     cs_m68k_result status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+16,2);
     if(status!=CS_M68K_OK)return status;
-    if(word==0xa011u){
+    if(word==0xa011u || word==0xa001u){
         status=service_access(report,guard,&event,CS_M68K_GUARD_READ,logical+24,2);
         if(status!=CS_M68K_OK)return status;
-        code=cs_startup_fork_eof(&resource_fork,load_word(pb+24),&eof);
+        code=word==0xa011u?cs_startup_fork_eof(&resource_fork,load_word(pb+24),&eof):
+            cs_startup_close_check(&data_fork,&resource_fork,load_word(pb+24));
     }else{
         uint8_t name[255];
         int open_rf=word==0xa00au;
-        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,logical+18,open_rf?14:10);
+        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,logical+18,14);
         if(status!=CS_M68K_OK)return status;
         if(open_rf && load_long(pb+28)!=0)return CS_M68K_POLICY;
         uint32_t name_at=load_long(pb+18),canonical=name_at&0x1ffffUL;
@@ -440,12 +478,15 @@ cs_m68k_result cs_pc286_startup_open(const cs_trap_frame *before,cs_trap_frame *
             code=cs_startup_open_resource(&candidate,volume,&phase.running.workspace,name,length,vref,
                                           (uint8_t)(mode>>8),(uint8_t)mode,&candidate.entry);
         }else{
-            code=cs_startup_open_lookup(volume,&phase.running.workspace,name,length,vref,
-                                        (uint8_t)(mode>>8),(uint8_t)mode);
+            uint32_t buffer=load_long(pb+28);
+            data_next=data_fork;
+            code=cs_startup_open_data(&data_next,volume,&phase.running.workspace,name,length,vref,
+                                      (uint8_t)(mode>>8),(uint8_t)mode,!buffer || open_span(buffer,524,scratch),
+                                      &candidate.entry);
         }
     }
     if(code==CS_STARTUP_OPEN_DEFER)return CS_M68K_POLICY;
-    if(code==0 && word!=0xa000u){
+    if(code==0 && word!=0xa001u){
         int query=word==0xa011u;
         status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,logical+(query?28:24),query?4:2);
         if(status!=CS_M68K_OK)return status;
@@ -453,8 +494,10 @@ cs_m68k_result cs_pc286_startup_open(const cs_trap_frame *before,cs_trap_frame *
     result_word(before,next,(uint16_t)code);
     event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
     if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
-    if(code==0 && word!=0xa000u){
+    if(code==0){
         if(word==0xa011u)store_long(pb+28,eof);
+        else if(word==0xa001u)data_fork.reference=0;
+        else if(word==0xa000u){data_fork=data_next;store_word(pb+24,data_fork.reference);}
         else{resource_fork=candidate;store_word(pb+24,resource_fork.reference);}
     }
     if(code==-43)cs_pc286_open_not_found(pb);
@@ -622,29 +665,39 @@ cs_m68k_result cs_pc286_init_resources(const cs_trap_frame *before,cs_trap_frame
  * below it and the type long 4 bytes below it. A saved-entry call (token) also
  * has the return PC at the old stack top. Both shapes finish with a7 six bytes
  * higher: a trap-word call popped its arguments, and a token call has its return
- * PC moved over them so the entry's RTS lands on the result. */
+ * PC moved over them so the entry's RTS lands on the result.
+ *
+ * InitFonts ($A8FE) shares everything below with `fonts` set: it loads 'FONT' 12
+ * and has no argument and no result. Its `result` is the address just past the
+ * return PC, so a saved-entry call has a7 != result and a trap-word call has
+ * a7 == result, exactly as for InitResources. It leaves the stack, ResErr and
+ * every caller-visible register alone, and an absent font or a failed
+ * allocation, which it has nowhere to report, are terminal. */
 static void get_sink(uint32_t base,uint32_t offset,const uint8_t *bytes,unsigned count)
 {
     copy_to_ram(base+4u+offset,bytes,count);
 }
 
 /* The only code that makes a loaded resource visible. Reached after every read
- * and every admitted write; observers can stop here to prove that ordering. */
+ * and every admitted write; observers can stop here to prove that ordering.
+ * InitFonts passes result 0: it has no Handle to deliver and leaves ResErr alone. */
 void cs_pc286_publish_get_resource(uint32_t block,uint32_t record,uint32_t result,
                                    const cs_startup_heap *candidate)
 {
     store_long(block,block+4);
     store_long(record+8,block);
     phase.running.heap=*candidate;
-    store_word(CS_RM_ERROR,0);
-    store_long(result,block);
+    if(result){
+        store_word(CS_RM_ERROR,0);
+        store_long(result,block);
+    }
 }
 
-cs_m68k_result cs_pc286_get_resource(const cs_trap_frame *before,cs_trap_frame *next,
-    cs_m68k_bus_report *report,uint32_t result,const cs_m68k_guard *guard)
+static cs_m68k_result load_resource(const cs_trap_frame *before,cs_trap_frame *next,
+    cs_m68k_bus_report *report,uint32_t result,const cs_m68k_guard *guard,int fonts)
 {
-    const int direct=before->pc==CS_S1_GET_RESOURCE_TOKEN;
-    const uint32_t sp=before->a[7],frame_bytes=direct?14UL:10UL;
+    const int direct=before->pc==(fonts?CS_S1_INIT_FONTS_TOKEN:CS_S1_GET_RESOURCE_TOKEN);
+    const uint32_t sp=before->a[7],frame_bytes=fonts?(direct?4UL:0UL):(direct?14UL:10UL);
     cs_m68k_guard_event event;
     cs_m68k_result status;
     cs_get_plan plan;
@@ -657,9 +710,13 @@ cs_m68k_result cs_pc286_get_resource(const cs_trap_frame *before,cs_trap_frame *
        overlaps(sp,frame_bytes,CS_RM_TOP_MAP,CS_RM_ERROR+2-CS_RM_TOP_MAP))
         return CS_M68K_POLICY;
     event.word=report->cpu.word;event.before=before;event.proposed=next;
-    status=service_access(report,guard,&event,CS_M68K_GUARD_READ,result-6,6);
-    if(status!=CS_M68K_OK)return status;
-    id=(int16_t)load_word(result-6);type=load_long(result-4);
+    if(fonts){
+        type=CS_STARTUP_FONT_TYPE;id=CS_STARTUP_SYSTEM_FONT_ID;
+    }else{
+        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,result-6,6);
+        if(status!=CS_M68K_OK)return status;
+        id=(int16_t)load_word(result-6);type=load_long(result-4);
+    }
     if(direct){
         status=service_access(report,guard,&event,CS_M68K_GUARD_READ,sp,4);
         if(status!=CS_M68K_OK)return status;
@@ -674,8 +731,9 @@ cs_m68k_result cs_pc286_get_resource(const cs_trap_frame *before,cs_trap_frame *
        load_word(CS_RM_SYS_REF)!=resource_fork.reference ||
        load_word(CS_RM_CURRENT_REF)!=resource_fork.reference || !load_word(CS_RM_LOAD))
         return CS_M68K_POLICY;
-    if(!init_span(result,4,before,result,caller) || !init_span(CS_RM_ERROR,2,before,result,caller) ||
-       (direct && !init_span(sp+6,4,before,result,caller)))
+    if((!fonts && !init_span(result,4,before,result,caller)) ||
+       !init_span(CS_RM_ERROR,2,before,result,caller) ||
+       (direct && !fonts && !init_span(sp+6,4,before,result,caller)))
         return CS_M68K_POLICY;
 
     if(!get_ready){cs_startup_get_reset(&get_work);get_ready=1;}
@@ -683,7 +741,9 @@ cs_m68k_result cs_pc286_get_resource(const cs_trap_frame *before,cs_trap_frame *
                                  &resource_fork,init_map,sizeof init_map,init_staging,sizeof init_staging,
                                  type,id,&plan)){
     case CS_GET_FOUND:break;
-    case CS_GET_ABSENT:code=(uint16_t)CS_STARTUP_GET_NOT_FOUND;goto settle;
+    case CS_GET_ABSENT:
+        if(fonts)return CS_M68K_POLICY;
+        code=(uint16_t)CS_STARTUP_GET_NOT_FOUND;goto settle;
     default:return CS_M68K_POLICY;
     }
     map_end=map+CS_STARTUP_GET_MASTER_BYTES+get_work.map_length;
@@ -716,25 +776,30 @@ cs_m68k_result cs_pc286_get_resource(const cs_trap_frame *before,cs_trap_frame *
     candidate=phase.running.heap;
     if(!cs_startup_get_allocate(&candidate,cs_startup_get_zone(plan.attributes,zone),limit,plan.length,&reply))
         return CS_M68K_POLICY;
-    if(reply.code){code=(uint16_t)reply.code;goto settle;}
+    if(reply.code){
+        if(fonts)return CS_M68K_POLICY;
+        code=(uint16_t)reply.code;goto settle;
+    }
     block=reply.value;extent=cs_startup_get_extent(plan.length);
     if(!init_span(block,(unsigned)extent,before,result,caller) || !init_span(record+8,4,before,result,caller) ||
-       overlaps(block,extent,result,4))
+       (!fonts && overlaps(block,extent,result,4)))
         return CS_M68K_POLICY;
     status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,block,extent);
     if(status!=CS_M68K_OK)return status;
     status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,record+8,4);
     if(status!=CS_M68K_OK)return status;
 settle:
-    status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,CS_RM_ERROR,2);
-    if(status!=CS_M68K_OK)return status;
-    status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,result,4);
-    if(status!=CS_M68K_OK)return status;
-    if(direct){
-        status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,sp+6,4);
+    if(!fonts){
+        status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,CS_RM_ERROR,2);
         if(status!=CS_M68K_OK)return status;
+        status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,result,4);
+        if(status!=CS_M68K_OK)return status;
+        if(direct){
+            status=service_access(report,guard,&event,CS_M68K_GUARD_WRITE,sp+6,4);
+            if(status!=CS_M68K_OK)return status;
+        }
     }
-    next->pc=before->pc+2;next->a[7]=sp+6;
+    next->pc=before->pc+2;next->a[7]=fonts?sp:sp+6;
     /* Verify every payload byte, then copy it into the still unreferenced block. A
      * failure here leaves at most free-heap bytes written and nothing published. */
     if(block && (!cs_startup_get_stream(&get_work,&plan,0,0) ||
@@ -742,12 +807,43 @@ settle:
         return CS_M68K_POLICY;
     event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
     if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
-    if(direct)store_long(sp+6,caller);
-    if(block)cs_pc286_publish_get_resource(block,record,result,&candidate);
-    else{
+    if(direct && !fonts)store_long(sp+6,caller);
+    if(block)cs_pc286_publish_get_resource(block,record,fonts?0:result,&candidate);
+    else if(!fonts){
         store_word(CS_RM_ERROR,code);
         store_long(result,value);
     }
+    return CS_M68K_OK;
+}
+
+cs_m68k_result cs_pc286_get_resource(const cs_trap_frame *before,cs_trap_frame *next,
+    cs_m68k_bus_report *report,uint32_t result,const cs_m68k_guard *guard)
+{return load_resource(before,next,report,result,guard,0);}
+
+cs_m68k_result cs_pc286_init_fonts(const cs_trap_frame *before,cs_trap_frame *next,
+    cs_m68k_bus_report *report,uint32_t result,const cs_m68k_guard *guard)
+{return load_resource(before,next,report,result,guard,1);}
+
+/* SysError ($A9C9): the code is in D0.W (the upper word is ignored). The startup profile accepts only the
+ * greeting and draws nothing, so the call changes no register, stack byte or guest memory; anything else is
+ * terminal. A saved-entry call (token) has its return PC at the stack top, which is read only under guard. */
+cs_m68k_result cs_pc286_sys_error(const cs_trap_frame *before,cs_trap_frame *next,
+    cs_m68k_bus_report *report,uint32_t result,const cs_m68k_guard *guard)
+{
+    const int direct=before->pc==CS_S1_SYS_ERROR_TOKEN;
+    const uint32_t sp=before->a[7];
+    cs_m68k_guard_event event;
+    cs_m68k_result status;
+    (void)result;
+    if(sp<0x828UL || (before->d[0]&0xffffUL)!=CS_STARTUP_SYS_ERROR_GREETING)return CS_M68K_POLICY;
+    event.word=report->cpu.word;event.before=before;event.proposed=next;
+    if(direct){
+        status=service_access(report,guard,&event,CS_M68K_GUARD_READ,sp,4);
+        if(status!=CS_M68K_OK)return status;
+    }
+    next->pc=before->pc+2;next->a[7]=sp;
+    event.kind=CS_M68K_GUARD_COMMIT;event.address=next->pc;event.bytes=0;event.access=0;
+    if(!guard->check(guard->context,&event))return CS_M68K_POLICY;
     return CS_M68K_OK;
 }
 
@@ -776,10 +872,15 @@ void start(void)
     if(cs_trap_init(&phase.running.traps,&directory)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x195,CS_S1_INIT_RESOURCES_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x1a0,CS_S1_GET_RESOURCE_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x0fe,CS_S1_INIT_FONTS_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x1c9,CS_S1_SYS_ERROR_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0,CS_S1_STARTUP_OPEN_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x0a,CS_S1_STARTUP_OPEN_RF_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x11,CS_S1_STARTUP_GET_EOF_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x01,CS_S1_STARTUP_CLOSE_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x1e,CS_S1_STARTUP_NEW_PTR_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x22,CS_S1_STARTUP_NEW_HANDLE_TOKEN)!=CS_TRAP_OK ||
+        cs_trap_set(&phase.running.traps,0x2c,CS_S1_STARTUP_INIT_APPL_ZONE_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x57,CS_S1_SET_APPL_BASE_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,15,CS_S1_STARTUP_MOUNT_VOL_TOKEN)!=CS_TRAP_OK ||
         cs_trap_set(&phase.running.traps,0x2e,CS_S1_STARTUP_BLOCK_MOVE_TOKEN)!=CS_TRAP_OK ||
@@ -791,8 +892,8 @@ void start(void)
     for(unsigned i=0;i<sizeof phase.running.patches;++i)state[i]=0;
     cpu.pc=0x8002;cpu.a[0]=0x8000;cpu.a[7]=0x7800;cpu.sr=0x2700;
     for(;;)
-        if(cs_s1_banked_get_resource_step(&backend,&phase.running.traps,&cpu,&report,&stack,&guard,
+        if(cs_s1_banked_init_appl_zone_step(&backend,&phase.running.traps,&cpu,&report,&stack,&guard,
                 &phase.running.patches,cs_pc286_startup_new_ptr,cs_pc286_startup_mount_vol,
                 cs_pc286_startup_block_move,cs_pc286_startup_open,cs_pc286_init_resources,
-                cs_pc286_get_resource)!=CS_M68K_OK)fail(0xd2);
+                cs_pc286_get_resource,cs_pc286_init_fonts,cs_pc286_sys_error)!=CS_M68K_OK)fail(0xd2);
 }

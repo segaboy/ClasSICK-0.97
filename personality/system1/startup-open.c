@@ -97,3 +97,43 @@ int32_t cs_startup_fork_eof(const cs_startup_fork_slot *slot, uint16_t reference
     *length = slot->entry.resource_logical;
     return 0;
 }
+
+int32_t cs_startup_open_data(cs_startup_data_fork *slot, const cs_mfsv_volume *volume,
+    cs_mfsv_workspace *scratch, const uint8_t *name, unsigned length,
+    int16_t vref, uint8_t version, uint8_t permission, int buffer_ok, cs_mfs_entry *candidate)
+{
+    int32_t status = cs_startup_open_lookup(volume, scratch, name, length, vref, version, permission);
+    if (status != CS_STARTUP_OPEN_DEFER) return status;
+    if (!slot || !candidate || slot->reference || permission != 1 || !buffer_ok)
+        return CS_STARTUP_OPEN_DEFER;
+    cs_mfsv_result result = cs_startup_find_resource_fork(volume, scratch, name, length, candidate);
+    if (result == CS_MFSV_UNAVAILABLE || result == CS_MFSV_ARGUMENT) return CS_STARTUP_OPEN_DEFER;
+    if (result == CS_MFSV_NOT_FOUND) return -43;
+    if (result == CS_MFSV_FORMAT || result == CS_MFSV_CHAIN) return -60;
+    if (result != CS_MFSV_OK) return -36;
+    result = cs_mfsv_fork_validate(volume, candidate, CS_MFSV_DATA);
+    if (result == CS_MFSV_FORMAT || result == CS_MFSV_CHAIN) return -60;
+    if (result != CS_MFSV_OK) return -36;
+    slot->start = candidate->data_start;
+    slot->logical = candidate->data_logical;
+    slot->physical = candidate->data_physical;
+    slot->reference = CS_STARTUP_DATA_REFERENCE;
+    return 0;
+}
+
+int32_t cs_startup_close_check(const cs_startup_data_fork *slot, const cs_startup_fork_slot *resource,
+    uint16_t reference)
+{
+    if (!slot || !resource) return CS_STARTUP_OPEN_DEFER;
+    if (reference && reference == resource->reference) return CS_STARTUP_OPEN_DEFER;
+    if (!reference || reference != slot->reference) return -51; /* rfNumErr */
+    return 0;
+}
+
+int32_t cs_startup_close_data(cs_startup_data_fork *slot, const cs_startup_fork_slot *resource,
+    uint16_t reference)
+{
+    int32_t status = cs_startup_close_check(slot, resource, reference);
+    if (!status) slot->reference = 0;
+    return status;
+}

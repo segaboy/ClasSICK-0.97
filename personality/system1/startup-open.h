@@ -33,4 +33,26 @@ int32_t cs_startup_open_resource(cs_startup_fork_slot *slot, const cs_mfsv_volum
     cs_mfsv_workspace *scratch, const uint8_t *name, unsigned length,
     int16_t vref, uint8_t version, uint8_t permission, cs_mfs_entry *candidate);
 int32_t cs_startup_fork_eof(const cs_startup_fork_slot *slot, uint16_t reference, uint32_t *length);
+
+/* One read-only data fork on the stable mounted startup volume (SPEC-0160).
+ * Only the three fork fields a later read needs are kept; the directory entry
+ * is a caller-supplied scratch. The reference is the second file-control-block
+ * position after the resource fork's: opaque to callers, who only hand it back.
+ * A name that the lookup above defers is admitted only for read permission, a
+ * free slot, and a caller-supplied access-path buffer (if any) that the adapter
+ * found in guest RAM; every other deferral stays a deferral. */
+#define CS_STARTUP_DATA_REFERENCE UINT16_C(32)
+typedef struct {
+    uint16_t reference, start;
+    uint32_t logical, physical;
+} cs_startup_data_fork;
+int32_t cs_startup_open_data(cs_startup_data_fork *slot, const cs_mfsv_volume *volume,
+    cs_mfsv_workspace *scratch, const uint8_t *name, unsigned length,
+    int16_t vref, uint8_t version, uint8_t permission, int buffer_ok, cs_mfs_entry *candidate);
+/* Close of the data-fork reference frees the slot. The resource fork's reference
+ * defers; any other value, including zero, is rfNumErr. */
+int32_t cs_startup_close_check(const cs_startup_data_fork *slot, const cs_startup_fork_slot *resource,
+    uint16_t reference);
+int32_t cs_startup_close_data(cs_startup_data_fork *slot, const cs_startup_fork_slot *resource,
+    uint16_t reference);
 #endif

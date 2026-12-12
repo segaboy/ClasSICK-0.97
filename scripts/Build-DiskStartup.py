@@ -130,10 +130,13 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             ("new_ptr_dispatch_pc", "cs_mac_new_ptr_dispatch"),
             ("new_ptr_success_pc", "cs_mac_new_ptr_success"),
             ("new_ptr_failure_pc", "cs_mac_new_ptr_failure"),
+            ("new_handle_sys_clear_pc", "cs_mac_new_handle_sys_clear"),
+            ("init_appl_zone_pc", "cs_mac_init_appl_zone"),
             ("mount_vol_pc", "cs_mac_mount_vol"),
             ("open_pc", "cs_mac_open"),
             ("open_resource_pc", "cs_mac_open_rf"),
             ("get_eof_pc", "cs_mac_get_eof"),
+            ("close_pc", "cs_mac_close"),
             ("open_not_found_pc", "cs_mac_open_not_found"),
             ("mount_vol_success_pc", "cs_mac_mount_vol_success"),
             ("mount_vol_failure_pc", "cs_mac_mount_vol_failure"),
@@ -156,6 +159,10 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             service_pcs["get_resource_pc"] = symbols["cs_mac_get_resource"]
             service_pcs["get_resource_return_pc"] = symbols["cs_mac_get_resource_return"]
             service_pcs["get_resource_publish_pc"] = symbols["cs_mac_get_resource_publish"]
+            service_pcs["init_fonts_pc"] = symbols["cs_mac_init_fonts"]
+            service_pcs["init_fonts_return_pc"] = symbols["cs_mac_init_fonts_return"]
+            service_pcs["sys_error_pc"] = symbols["cs_mac_sys_error"]
+            service_pcs["sys_error_return_pc"] = symbols["cs_mac_sys_error_return"]
         if image[move_return:move_return+2] != bytes.fromhex("4e75"):
             raise ValueError("expected RTS at the successful Mac BlockMove return")
         if (len(image) != symbols["__rom_end"]-0x400000 or len(image) > 65536 or
@@ -192,8 +199,10 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             ("init_resources_pc", "cs_pc286_init_resources_"),
             ("init_resources_publish_pc", "cs_pc286_publish_resources_"),
             ("get_resource_pc", "cs_pc286_get_resource_"),
-            ("get_resource_publish_pc", "cs_pc286_publish_get_resource_")]
-        step_symbol = "cs_s1_banked_fork_step_" if resource_probe else "cs_s1_banked_get_resource_step_"
+            ("get_resource_publish_pc", "cs_pc286_publish_get_resource_"),
+            ("init_fonts_pc", "cs_pc286_init_fonts_"),
+            ("sys_error_pc", "cs_pc286_sys_error_")]
+        step_symbol = "cs_s1_banked_fork_step_" if resource_probe else "cs_s1_banked_init_appl_zone_step_"
         for field, name in (("startup_step_pc", step_symbol), *resource_pcs,
                             ("open_pc", "cs_pc286_startup_open_"),
                             ("open_not_found_pc", "cs_pc286_open_not_found_"),

@@ -39,3 +39,19 @@ int cs_startup_new_ptr(cs_startup_heap *next, uint32_t current, uint32_t limit,
     *cursor += extent;
     return 1;
 }
+
+int cs_startup_new_handle(cs_startup_heap *next, uint32_t current, uint32_t limit,
+    uint16_t word, uint32_t size, cs_mm_reply *reply)
+{
+    if ((word & 0xf9ffu) != 0xa122u) return 0;
+    /* No heap holds a size above its end: UINT32_MAX gets the same memFullErr as any
+     * oversized or negative request, without the master pointer's four bytes wrapping. */
+    uint32_t total = size > CS_STARTUP_HEAP_END ? UINT32_MAX
+                   : CS_STARTUP_HANDLE_MASTER_BYTES + (size == 0 ? 2u : size);
+    return cs_startup_new_ptr(next, current, limit, (uint16_t)(0xa11eu | (word & 0x0600u)), total, reply);
+}
+
+void cs_startup_init_appl_zone(cs_startup_heap *heap)
+{
+    heap->application_next = CS_STARTUP_APP_ZONE + CS_MM_CELL_BYTES;
+}

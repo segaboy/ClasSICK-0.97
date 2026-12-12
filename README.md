@@ -12,6 +12,33 @@ under a Linux BootHush; the next unimplemented service is InitFonts. The pinned
 Windows qualification has not been run and nothing has booted.
 [Developer-build receipt](docs/development/system-disk-get-resource-20261211.md).
 
+On December 12, the same unqualified developer build loaded the selected disk's
+system font resource at InitFonts on both targets under a Linux BootHush and
+returned; the next unimplemented service was SysError. The pinned Windows
+qualification has not been run and nothing has booted.
+[Developer-build receipt](docs/development/system-disk-init-fonts-20261212.md).
+
+On the same day SysError's startup greeting code was accepted (without drawing
+anything) on both targets, and the selected disk's next request is a data-fork
+Open of its System file, which is not yet implemented.
+[Developer-build receipt](docs/development/system-disk-sys-error-20261212.md).
+
+Then the selected disk's data-fork Open of its System file and the Close that
+follows were serviced (read-only, no reads yet) on both targets; the next request
+is a NewHandle, which is not yet implemented. The pinned Windows qualification has
+not been run and nothing has booted.
+[Developer-build receipt](docs/development/system-disk-data-fork-20261212.md).
+
+NewHandle then followed on both targets (the selected disk's system-heap, cleared
+allocation returns); the next request is InitApplZone, which is not yet implemented.
+The pinned Windows qualification has not been run and nothing has booted.
+[Developer-build receipt](docs/development/system-disk-new-handle-20261212.md).
+
+InitApplZone followed on both targets (the selected disk's request after NewHandle returns);
+the next request, A04F, is not yet implemented. The 286 installer payload has 92 bytes of
+headroom left. The pinned Windows qualification has not been run and nothing has booted.
+[Developer-build receipt](docs/development/system-disk-init-appl-zone-20261212.md).
+
 ## Earlier startup milestones
 
 Next milestone, 2026-11-17: boot the owner-selected Macintosh System Disk against

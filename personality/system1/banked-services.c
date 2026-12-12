@@ -237,7 +237,8 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
     const cs_trap_gateway *gateway,cs_trap_gateway *publish_gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *patch,
     cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
-    cs_s1_startup_service_fn move,cs_s1_startup_service_fn open_file,int forks,cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource)
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn open_file,int forks,cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error,int handles)
 {
     if(!envelope(backend,gateway,frame,report,limits,guard,patch))return CS_M68K_ARGUMENT;
     if(patch!=0 && patch->depth>CS_S1_PATCH_DEPTH)return CS_M68K_ARGUMENT;
@@ -267,9 +268,10 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
         if((call->slot&1u) || call->slot<=limits->base || limits->size<4 ||
             call->slot-limits->base>limits->size-4 || (call->continuation&1u) ||
             call->continuation>0xfffffeUL || ((call->word&0xfe00u)!=0xa000u &&
-                !(newptr && (call->word&0xf9ffu)==0xa11eu) &&
+                !(newptr && ((call->word&0xf9ffu)==0xa11eu || (handles && (call->word&0xf9ffu)==0xa122u))) &&
                 !(move && cursor_word(call->word)) && !(init_resources && call->word==0xa995u) &&
-                !(get_resource && call->word==0xa9a0u)) ||
+                !(get_resource && call->word==0xa9a0u) && !(init_fonts && call->word==0xa8feu) &&
+                !(sys_error && call->word==0xa9c9u)) ||
             frame->a[7]>call->slot+args)return done(report,CS_M68K_POLICY);
         active.base=limits->base;active.size=call->slot+args-limits->base;
         limits=&active;
@@ -324,7 +326,47 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
         if(result==CS_M68K_OK)copy_frame(frame,&proposed);
         return done(report,result);
     }
-    int allocating=newptr!=0 && (word&0xf9ffu)==0xa11eu;
+    if(init_fonts && word==0xa8feu){
+        const int direct=frame->pc==CS_S1_INIT_FONTS_TOKEN;
+        uint32_t target=CS_S1_INIT_FONTS_TOKEN;
+        if(!direct){
+            report->cpu.service.status=cs_trap_get(gateway,0x0feu,&target);
+            if(report->cpu.service.status!=CS_TRAP_OK)return done(report,CS_M68K_SERVICE);
+        }
+        report->cpu.service.target=target;
+        uint32_t top=limits->base+limits->size;
+        /* No argument and no result: a saved-entry call has only its return PC on the stack. */
+        unsigned needed=direct?4u:0u;
+        if(needed>top-frame->a[7])return done(report,CS_M68K_ADDRESS);
+        if(target>=gateway->config.ram_begin && target<gateway->config.ram_end)
+            return enter_patch(backend,guard,frame,&proposed,report,limits->base,patch,target);
+        if(target!=CS_S1_INIT_FONTS_TOKEN)return done(report,CS_M68K_POLICY);
+        report->cpu.service_called=1;
+        cs_m68k_result result=init_fonts(frame,&proposed,report,frame->a[7]+needed,guard);
+        if(result==CS_M68K_OK)copy_frame(frame,&proposed);
+        return done(report,result);
+    }
+    if(sys_error && word==0xa9c9u){
+        const int direct=frame->pc==CS_S1_SYS_ERROR_TOKEN;
+        uint32_t target=CS_S1_SYS_ERROR_TOKEN;
+        if(!direct){
+            report->cpu.service.status=cs_trap_get(gateway,0x1c9u,&target);
+            if(report->cpu.service.status!=CS_TRAP_OK)return done(report,CS_M68K_SERVICE);
+        }
+        report->cpu.service.target=target;
+        uint32_t top=limits->base+limits->size;
+        /* The code travels in D0, so the stack holds only a saved-entry call's return PC. */
+        unsigned needed=direct?4u:0u;
+        if(needed>top-frame->a[7])return done(report,CS_M68K_ADDRESS);
+        if(target>=gateway->config.ram_begin && target<gateway->config.ram_end)
+            return enter_patch(backend,guard,frame,&proposed,report,limits->base,patch,target);
+        if(target!=CS_S1_SYS_ERROR_TOKEN)return done(report,CS_M68K_POLICY);
+        report->cpu.service_called=1;
+        cs_m68k_result result=sys_error(frame,&proposed,report,frame->a[7]+needed,guard);
+        if(result==CS_M68K_OK)copy_frame(frame,&proposed);
+        return done(report,result);
+    }
+    int allocating=newptr!=0 && ((word&0xf9ffu)==0xa11eu || (handles && (word&0xf9ffu)==0xa122u));
     int set_base=init_resources!=0 && word==0xa057u;
     if(set_base && frame->pc==CS_S1_SET_APPL_BASE_TOKEN)
         report->cpu.service.target=CS_S1_SET_APPL_BASE_TOKEN;
@@ -340,7 +382,9 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
     cs_s1_startup_service_fn native=0;
     if(set_base && report->cpu.service.target==CS_S1_SET_APPL_BASE_TOKEN)
         native=newptr;
-    if(allocating && report->cpu.service.target==CS_S1_STARTUP_NEW_PTR_TOKEN)
+    if(allocating && (report->cpu.service.target==CS_S1_STARTUP_NEW_PTR_TOKEN ||
+                      (handles && (word&0xf9ffu)==0xa122u &&
+                       report->cpu.service.target==CS_S1_STARTUP_NEW_HANDLE_TOKEN)))
         native=newptr;
     if(word==0xa00fu && report->cpu.service.target==CS_S1_STARTUP_MOUNT_VOL_TOKEN)
         native=mount;
@@ -348,8 +392,11 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
         native=move;
     if(word==0xa000u && report->cpu.service.target==CS_S1_STARTUP_OPEN_TOKEN)
         native=open_file;
+    if(handles>=2 && word==0xa02cu && report->cpu.service.target==CS_S1_STARTUP_INIT_APPL_ZONE_TOKEN)
+        native=newptr;
     if(forks && ((word==0xa00au && report->cpu.service.target==CS_S1_STARTUP_OPEN_RF_TOKEN) ||
-                 (word==0xa011u && report->cpu.service.target==CS_S1_STARTUP_GET_EOF_TOKEN)))
+                 (word==0xa011u && report->cpu.service.target==CS_S1_STARTUP_GET_EOF_TOKEN) ||
+                 (word==0xa001u && report->cpu.service.target==CS_S1_STARTUP_CLOSE_TOKEN)))
         native=open_file;
     if(word!=0xa146u && word!=0xa046u && !setting && !native){
         report->cpu.service.status=CS_TRAP_UNSUPPORTED_FORMAT;return done(report,CS_M68K_POLICY);
@@ -404,17 +451,17 @@ static cs_m68k_result banked_step(const cs_m68k_transfer_backend *backend,
 cs_m68k_result cs_s1_banked_step(const cs_m68k_transfer_backend *backend,
     const cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard)
-{return banked_step(backend,gateway,0,frame,report,limits,guard,0,0,0,0,0,0,0,0);}
+{return banked_step(backend,gateway,0,frame,report,limits,guard,0,0,0,0,0,0,0,0,0,0,0);}
 cs_m68k_result cs_s1_banked_trap_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard)
-{return banked_step(backend,gateway,gateway,frame,report,limits,guard,0,0,0,0,0,0,0,0);}
+{return banked_step(backend,gateway,gateway,frame,report,limits,guard,0,0,0,0,0,0,0,0,0,0,0);}
 cs_m68k_result cs_s1_banked_patch_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
     const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state)
 {
     if(state==0)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,0,0,0,0,0,0,0);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,0,0,0,0,0,0,0,0,0,0);
 }
 cs_m68k_result cs_s1_banked_startup_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
@@ -422,7 +469,7 @@ cs_m68k_result cs_s1_banked_startup_step(const cs_m68k_transfer_backend *backend
     cs_s1_startup_newptr_fn newptr)
 {
     if(state==0 || newptr==0)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,0,0,0,0,0,0);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,0,0,0,0,0,0,0,0,0);
 }
 cs_m68k_result cs_s1_banked_volume_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
@@ -430,7 +477,7 @@ cs_m68k_result cs_s1_banked_volume_step(const cs_m68k_transfer_backend *backend,
     cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount)
 {
     if(state==0 || newptr==0 || mount==0)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,0,0,0,0,0);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,0,0,0,0,0,0,0,0);
 }
 cs_m68k_result cs_s1_banked_disk_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
@@ -438,7 +485,7 @@ cs_m68k_result cs_s1_banked_disk_step(const cs_m68k_transfer_backend *backend,
     cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,cs_s1_startup_service_fn move)
 {
     if(state==0 || newptr==0 || mount==0 || move==0)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,0,0,0,0);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,0,0,0,0,0,0,0);
 }
 cs_m68k_result cs_s1_banked_file_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
@@ -447,7 +494,7 @@ cs_m68k_result cs_s1_banked_file_step(const cs_m68k_transfer_backend *backend,
     cs_s1_startup_service_fn move,cs_s1_startup_service_fn open_file)
 {
     if(!state || !newptr || !mount || !move || !open_file)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,open_file,0,0,0);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,open_file,0,0,0,0,0,0);
 }
 cs_m68k_result cs_s1_banked_fork_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
@@ -456,7 +503,7 @@ cs_m68k_result cs_s1_banked_fork_step(const cs_m68k_transfer_backend *backend,
     cs_s1_startup_service_fn move,cs_s1_startup_service_fn file)
 {
     if(!state || !newptr || !mount || !move || !file)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,0,0);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,0,0,0,0,0);
 }
 
 cs_m68k_result cs_s1_banked_resource_step(const cs_m68k_transfer_backend *backend,
@@ -466,7 +513,7 @@ cs_m68k_result cs_s1_banked_resource_step(const cs_m68k_transfer_backend *backen
     cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,cs_s1_startup_service_fn init_resources)
 {
     if(!state || !newptr || !mount || !move || !file || !init_resources)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,init_resources,0);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,init_resources,0,0,0,0);
 }
 cs_m68k_result cs_s1_banked_get_resource_step(const cs_m68k_transfer_backend *backend,
     cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
@@ -476,5 +523,57 @@ cs_m68k_result cs_s1_banked_get_resource_step(const cs_m68k_transfer_backend *ba
     cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource)
 {
     if(!state || !newptr || !mount || !move || !file || !init_resources || !get_resource)return CS_M68K_ARGUMENT;
-    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,init_resources,get_resource);
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,init_resources,get_resource,0,0,0);
+}
+cs_m68k_result cs_s1_banked_init_fonts_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts)
+{
+    if(!state || !newptr || !mount || !move || !file || !init_resources || !get_resource || !init_fonts)
+        return CS_M68K_ARGUMENT;
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,
+        init_resources,get_resource,init_fonts,0,0);
+}
+cs_m68k_result cs_s1_banked_sys_error_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error)
+{
+    if(!state || !newptr || !mount || !move || !file || !init_resources || !get_resource || !init_fonts || !sys_error)
+        return CS_M68K_ARGUMENT;
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,
+        init_resources,get_resource,init_fonts,sys_error,0);
+}
+cs_m68k_result cs_s1_banked_new_handle_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error)
+{
+    if(!state || !newptr || !mount || !move || !file || !init_resources || !get_resource || !init_fonts || !sys_error)
+        return CS_M68K_ARGUMENT;
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,
+        init_resources,get_resource,init_fonts,sys_error,1);
+}
+cs_m68k_result cs_s1_banked_init_appl_zone_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error)
+{
+    if(!state || !newptr || !mount || !move || !file || !init_resources || !get_resource || !init_fonts || !sys_error)
+        return CS_M68K_ARGUMENT;
+    return banked_step(backend,gateway,gateway,frame,report,limits,guard,state,newptr,mount,move,file,1,
+        init_resources,get_resource,init_fonts,sys_error,2);
 }

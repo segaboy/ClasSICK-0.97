@@ -14,7 +14,7 @@ boot, labels, sha = cursor.boot, cursor.labels, cursor.sha
 OBSERVER = "20c4e0e49372554e43c1409704ff51b54aca7f285cb93685dc5bb6c808905569"
 STATUS = {2:"address", 3:"mode", 4:"unsupported-instruction", 5:"service", 6:"policy"}
 NATIVE = {"NewPtr","PBOpen","PBMountVol","PBOpenRF","PBGetEOF","BlockMove","GetTrapAddress",
-          "SetTrapAddress","HideCursor","ShowCursor","InitResources","SetApplBase","GetResource"}
+          "SetTrapAddress","HideCursor","ShowCursor","InitResources","SetApplBase","GetResource","InitFonts","PBClose","InitApplZone"}
 
 
 def fields(row, spans):
@@ -110,12 +110,20 @@ def run(args):
         index=authored.index(tail,510,1024)
         # Make the zero-argument Pascal result slot explicit and consume it
         # before the independently known named call at the next boundary.
-        authored[index:index+12]=bytes.fromhex("a02e 558f a995 548f a8fe 60fe")
-        control_disk=tmp/"return.img"
-        control_disk.write_bytes(authored.ljust(1228800,b"\0"))
-        control=after_return(exe,fixed,control_disk,checkpoints,catalog)
-        if control["service"]!="InitFonts" or control["category"]!="unhandled-trap":
+        def variant(code):
+            image=bytearray(authored)
+            image[index:index+len(code)]=code
+            path=tmp/"return.img"
+            path.write_bytes(bytes(image).ljust(1228800,b"\0"))
+            return after_return(exe,fixed,path,checkpoints,catalog)
+        control=variant(bytes.fromhex("a02e 558f a995 548f a912 60fe"))
+        if control["service"]!="InitWindows" or control["category"]!="unhandled-trap":
             raise ValueError("post-return authored classification differed")
+        # InitFonts is native: this authored map has no 'FONT' 12, so the call is a policy stop that the
+        # named-service classifier must not report, never a fall-through to the next service.
+        fonts=variant(bytes.fromhex("a02e 558f a995 548f a8fe a912 60fe"))
+        if fonts["service"] is not None or fonts["category"]!="policy":
+            raise ValueError("native InitFonts refusal differed")
         if sha(original)!=boot.SELECTED:
             raise ValueError("unrecognized original runtime input")
         disk=tmp/"readonly.img"
@@ -128,7 +136,7 @@ def run(args):
                 sha(fixed)==rec["pc"]["installed_disk_sha256"] and sha(exe)==OBSERVER):
             raise ValueError("cold starts or input identity differed")
     labels.write_json(out/"report.json",dict(status="pass",profile=rec["profile"],controls=controls,
-        authored_return=control,original=samples,
+        authored_return=control,authored_init_fonts_refusal=fonts,original=samples,
         manifest_sha256=sha(manifest),installed_sha256=sha(fixed),selected_sha256=boot.SELECTED,
         transport_sha256=transport,emulator_sha256=OBSERVER,runner_sha256=sha(Path(__file__)),
         catalog_sha256=sha(labels.ROOT/labels.CATALOG)))

@@ -5360,3 +5360,28 @@ specifies that a requested application start below the system-zone end is ignore
 
 The [published GetResource contract](records/SRC-0639-startup-get-resource.md)
 specifies the Handle result, NIL for an absent resource, ResError and the sysHeap attribute.
+
+## SRC-0640 - InitFonts's published interface
+
+The [published InitFonts contract](records/SRC-0640-startup-init-fonts.md)
+specifies that the system font is read into memory when it is not already resident and gives the font resource ID rule.
+
+## SRC-0641 - SysError's published interface
+
+The [published SysError contract](records/SRC-0641-startup-sys-error.md)
+specifies the procedure's declaration and names the startup greeting error code.
+
+## SRC-0642 - File Manager Open and Close published interface
+
+The [published File Manager Open and Close contract](records/SRC-0642-startup-data-fork.md)
+specifies the reference number result, the permission constants, the access path buffer field and the bad-reference result.
+
+## SRC-0643 - NewHandle published interface
+
+The [published NewHandle contract](records/SRC-0643-startup-new-handle.md)
+specifies the size argument, the handle and result registers, the SYS and CLEAR trap-word bits and the memory-full result.
+
+## SRC-0644 - InitApplZone published interface
+
+The [published InitApplZone contract](records/SRC-0644-startup-init-appl-zone.md)
+specifies the procedure's effect on the application zone, its discarded blocks and its result register.
