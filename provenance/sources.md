@@ -5463,3 +5463,8 @@ describe the rectangles, port, text handle and initial monostyled state.
 
 The [published InitMenus interface and MenuList global](records/SRC-0660-startup-init-menus.md)
 describe application allocation, an initially empty menu list and bar drawing.
+
+## SRC-0661 - GetMenu, menu records and definition messages
+
+The [published resource format and procedure contract](records/SRC-0661-startup-get-menu.md)
+cover standard menu items, their resident record and the size message.

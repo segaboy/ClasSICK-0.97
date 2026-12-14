@@ -27,7 +27,8 @@ SHARED = ["core/storage/block-read.c", "core/storage/mac-boot-header.c",
           "personality/system1/startup-get-resource.c"]
 MAC = [*SHARED, "personality/system1/startup-segment.c", "personality/system1/startup-launch.c",
        "personality/system1/startup-quickdraw.c", "personality/system1/startup-window.c", "personality/system1/startup-zone.c",
-    "personality/system1/startup-scrap.c", "personality/system1/startup-font.c", "core/services/traps.c", "arch/m68k/disk-startup-reset.S",
+       "personality/system1/startup-scrap.c", "personality/system1/startup-font.c", "personality/system1/startup-menu.c",
+       "core/services/traps.c", "arch/m68k/disk-startup-reset.S",
        "arch/m68k/disk-startup-get-resource.S", "platform/mac128k/iwm-read.c",
        "platform/mac128k/iwm-capture.S", "platform/mac128k/startup-floppy.c", "platform/mac128k/disk-startup.c"]
 PC = [*SHARED, "core/cpu/m68k.c", "core/cpu/m68k-bus.c", "core/memory/guest.c",
@@ -273,6 +274,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             ("line_a_pc", "cs_mac_startup_line_a"),
             ("startup_stop_pc", "cs_mac_startup_stop"))}
         move_return = service_pcs["block_move_return_pc"] - 0x400000
+        menu_state = {}
         if not resource_probe:
             service_pcs["init_resources_pc"] = symbols["cs_mac_init_resources"]
             service_pcs["init_resources_return_pc"] = symbols["cs_mac_init_resources_return"]
@@ -295,8 +297,15 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             service_pcs["load_seg_pc"] = symbols["cs_mac_load_seg"]
             for name in ("te_init", "get_cursor", "set_cursor", "get_next_event", "get_wmgr_port",
                          "open_port", "new_rgn", "rect_rgn", "text_font", "char_width", "char_width_return",
-                         "te_new", "te_new_return", "init_menus", "init_menus_return"):
+                         "te_new", "te_new_return", "init_menus", "init_menus_return",
+                         "get_menu", "get_menu_return", "standard_menu"):
                 service_pcs[name + "_pc"] = symbols["cs_mac_" + name]
+            cell, proc = symbols["cs_mac_menu_last_handle"], symbols["cs_mac_menu_proc"]
+            if (cell & 1 or not symbols["__bss_start"] <= cell <= symbols["__bss_end"] - 4 or
+                    proc & 1 or not 0x400104 <= proc <= symbols["__rom_code_end"] - 4 or
+                    int.from_bytes(image[proc - 0x400000:proc - 0x400000 + 4], "big") != service_pcs["standard_menu_pc"]):
+                raise ValueError("unexpected menu handle storage or procedure")
+            menu_state = dict(menu_last_handle=cell, menu_proc_handle=proc)
             service_pcs["get_resource_publish_pc"] = symbols["cs_mac_get_resource_publish"]
             service_pcs["init_fonts_pc"] = symbols["cs_mac_init_fonts"]
             service_pcs["init_fonts_return_pc"] = symbols["cs_mac_init_fonts_return"]
@@ -387,7 +396,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
                      exception_vectors=list(vectors[2:]), ram_data_start=symbols["__data_start"],
                      ram_bss_end=symbols["__bss_end"], mount_work_begin=work_begin, mount_work_end=work_end,
                      mount_stack_top=mount_stack, entry_stack_top=0x7800,
-                     **service_pcs, c_stack_frames=dict(sorted(frames.items())), c_stack_depths=depths,
+                     **service_pcs, **menu_state, c_stack_frames=dict(sorted(frames.items())), c_stack_depths=depths,
                      iwm_wire_bytes=706, iwm_decoded_bytes=524),
             pc=dict(payload_sha256=sha(binary), installed_disk_sha256=package["images"]["hard-disk.img"],
                     entry=int(entry[1], 16), start_pc=0x10000+int(entry[1], 16),

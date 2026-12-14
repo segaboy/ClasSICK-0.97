@@ -17,6 +17,7 @@
 #include "../../personality/system1/startup-zone.h"
 #include "../../personality/system1/startup-scrap.h"
 #include "../../personality/system1/startup-font.h"
+#include "../../personality/system1/startup-menu.h"
 
 static union {
     struct {
@@ -69,6 +70,8 @@ extern void cs_mac_load_seg(void);
 extern void cs_mac_init_graf(void);
 extern void cs_mac_init_windows(void);
 extern void cs_mac_init_menus(void);
+extern void cs_mac_get_menu(void);
+extern const uint32_t cs_mac_menu_proc;
 extern void cs_mac_info_scrap(void);
 extern void cs_mac_zero_scrap(void);
 extern void cs_mac_more_masters(void);
@@ -157,6 +160,7 @@ uint32_t cs_mac_trap_target(uint32_t word)
     int init_graf = word == 0xa86eu;
     int init_windows = word == 0xa912u;
     int init_menus = word == 0xa930u;
+    int get_menu = word == 0xa9bfu;
     int more_masters = word == 0xa036u;
     int set_appl_limit = word == 0xa02du;
     int dispos_handle = word == 0xa023u;
@@ -182,7 +186,7 @@ uint32_t cs_mac_trap_target(uint32_t word)
     int text_size = word == 0xa88au;
     int char_width = word == 0xa88du;
     int toolbox = init_resources || get_resource || release_resource || detach_resource || init_fonts || sys_error ||
-        launch || load_seg || init_graf || init_windows || init_menus || info_scrap || zero_scrap || te_init || te_new ||
+        launch || load_seg || init_graf || init_windows || init_menus || get_menu || info_scrap || zero_scrap || te_init || te_new ||
         init_dialogs || init_all_packs || get_cursor || set_cursor || event || get_wmgr_port || open_port ||
         set_port || get_port || new_rgn || rect_rgn || set_rect_rgn || text_font || text_face || text_mode ||
         text_size || char_width;
@@ -211,6 +215,8 @@ uint32_t cs_mac_trap_target(uint32_t word)
         return init_windows ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_init_menus)
         return init_menus ? target : 0;
+    if (target == (uint32_t)(uintptr_t)cs_mac_get_menu)
+        return get_menu ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_info_scrap)
         return info_scrap ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_zero_scrap)
@@ -1349,6 +1355,75 @@ static const uint8_t *port_font(uint32_t frame, uint32_t bytes, uint32_t port, c
     return cs_font_parse(record, chain_plan.length, header) == CS_FONT_OK ? record : 0;
 }
 
+/* SPEC-0196. No external MDEF is loaded or executed. The published MENU
+ * layout and the live menu record share the same variable-length tail. */
+#define MENU_TYPE UINT32_C(0x4d454e55)
+#define GET_MENU_FRAME_BYTES 10u
+#define MENU_PROC_FRAME_BYTES 22u
+static volatile uint32_t menu_resource __attribute__((section(".map_work"), aligned(2)));
+volatile uint32_t cs_mac_menu_last_handle;
+static uint32_t menu_last_bytes;
+
+static int size_menu(uint32_t frame, uint32_t bytes, uint32_t handle, uint32_t length, int live)
+{
+    const uint32_t pc = guest_long(GUEST(frame));
+    const uint32_t proc = (uint32_t)(uintptr_t)&cs_mac_menu_proc;
+    if (!handle || length < 16u || !cs_startup_get_resident(&heap, handle, length)) return 0;
+    const uint32_t data = guest_long(GUEST(handle)) & 0x00ffffffu;
+    if (data != handle + CS_STARTUP_GET_MASTER_BYTES ||
+        overlaps(handle, data + length, frame, frame + bytes) ||
+        (pc < 0x400000u && overlaps(data, data + length, pc & 0x1ffffu, (pc & 0x1ffffu) + 2u)) ||
+        guest_long(GUEST(data + 6u)) != (live ? proc : 0u)) return 0;
+
+    /* InitFonts established this System FONT. Keep the menu extent in a
+     * local because looking up the font reuses the resource plan. */
+    font_handle = 0;
+    if (!load_resource(frame, bytes, pc, CS_STARTUP_FONT_TYPE, CS_STARTUP_SYSTEM_FONT_ID,
+                       (uint32_t)(uintptr_t)&font_handle, 0) || !font_handle) return 0;
+    const uint8_t *bitmap = (const uint8_t *)(uintptr_t)(guest_long(GUEST(font_handle)) & 0x00ffffffu);
+    cs_font_header font;
+    cs_menu_size size;
+    if (cs_font_parse(bitmap, chain_plan.length, &font) != CS_FONT_OK ||
+        !cs_menu_measure((const uint8_t *)(uintptr_t)data, length, &font, bitmap, &size)) return 0;
+    put_guest_word(GUEST(data + 2u), size.width);
+    put_guest_word(GUEST(data + 4u), size.height);
+    if (!live) put_guest_long(GUEST(data + 6u), proc);
+    return 1;
+}
+
+uint32_t cs_mac_get_menu_request(uint32_t stack)
+{
+    const uint32_t frame = file_parameter(stack, GET_MENU_FRAME_BYTES, 0, 0);
+    if (!menus_ready || !resource_chain_context(frame, GET_MENU_FRAME_BYTES)) return 0;
+    const uint32_t pc = guest_long(GUEST(frame));
+    if (!caller_pc_ok(pc)) return 0;
+    const uint16_t error = cs_mac_resource_error;
+    menu_resource = 0;
+    if (!load_resource(frame, GET_MENU_FRAME_BYTES, pc, MENU_TYPE, (int16_t)guest_word(GUEST(frame + 4u)),
+                       (uint32_t)(uintptr_t)&menu_resource, 1)) goto refuse;
+    const uint32_t length = menu_resource ? chain_plan.length : 0;
+    if (menu_resource && !size_menu(frame, GET_MENU_FRAME_BYTES, menu_resource, length, 0)) goto refuse;
+    menu_last_bytes = length;
+    cs_mac_menu_last_handle = menu_resource;
+    put_guest_long(GUEST(frame + 6u), menu_resource);
+    return 1;
+refuse:
+    cs_mac_resource_error = error;
+    return 0;
+}
+
+uint32_t cs_mac_standard_menu_request(uint32_t stack)
+{
+    const uint32_t frame = file_parameter(stack, MENU_PROC_FRAME_BYTES, 0, 0);
+    if (!menus_ready || !resource_chain_context(frame, MENU_PROC_FRAME_BYTES) ||
+        !caller_pc_ok(guest_long(GUEST(frame))) || guest_word(GUEST(frame + 20u)) != 2u ||
+        guest_long(GUEST(frame + 16u)) != cs_mac_menu_last_handle) return 0;
+    const uint16_t error = cs_mac_resource_error;
+    const int ok = size_menu(frame, MENU_PROC_FRAME_BYTES, cs_mac_menu_last_handle, menu_last_bytes, 1);
+    cs_mac_resource_error = error;
+    return ok;
+}
+
 uint32_t cs_mac_char_width_request(uint32_t stack)
 {
     uint32_t frame = file_parameter(stack, CHAR_WIDTH_FRAME_BYTES, 0, 0), cell = port_cell();
@@ -1561,6 +1636,7 @@ int cs_mac_load_startup_disk(void)
         cs_trap_set(&phase.traps,0x6e,(uint32_t)(uintptr_t)cs_mac_init_graf)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x112,(uint32_t)(uintptr_t)cs_mac_init_windows)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x130,(uint32_t)(uintptr_t)cs_mac_init_menus)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x1bf,(uint32_t)(uintptr_t)cs_mac_get_menu)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1f9,(uint32_t)(uintptr_t)cs_mac_info_scrap)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1fc,(uint32_t)(uintptr_t)cs_mac_zero_scrap)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1cc,(uint32_t)(uintptr_t)cs_mac_te_init)==CS_TRAP_OK &&

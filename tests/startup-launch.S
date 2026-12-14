@@ -735,6 +735,58 @@
 3:  bra.s 3b
     .long 0x454e4446
 
+    /* SPEC-0196. Original menu resource and size callback, no drawing. */
+    .section .app14,"ax"
+    pea -4(%a5)
+    .word 0xa86e
+    .word 0xa8fe
+    .word 0xa912
+#ifndef GETMENU_EARLY
+    .word 0xa930
+#endif
+    move.l %sp,0x9700
+    move.l 0xa1c,0x9704
+    move.w #0x7d13,0xa60
+    move.l #0x6bb60ee0,-(%sp)
+    move.w #37,-(%sp)
+    .word 0xa9bf
+    move.l (%sp)+,0x9708
+    move.l %sp,0x970c
+    tst.l 0x9708
+    beq.w 2f
+    movea.l 0x9708,%a0
+    movea.l (%a0),%a0
+    move.l %a0,0x9710
+    movea.l #0x9720,%a1
+    copy_bytes 32
+    movea.l 0x9710,%a0
+    clr.l 2(%a0)             /* require the size procedure to refill both fields */
+    movea.l 6(%a0),%a1
+    movea.l (%a1),%a1
+    move.l %a1,0x9714
+#ifdef GETMENU_DRAW
+    clr.w -(%sp)
+#else
+    move.w #2,-(%sp)
+#endif
+    move.l 0x9708,-(%sp)
+    pea 0x9d00
+    clr.l -(%sp)
+    pea 0x9d08
+    jsr (%a1)
+    move.l %sp,0x9718
+    movea.l 0x9710,%a0
+    movea.l #0x9740,%a1
+    copy_bytes 32
+    clr.l -(%sp)
+    move.l #0x4d454e55,-(%sp)
+    move.w #37,-(%sp)
+    .word 0xa9a0             /* the resource map must own the returned handle */
+    move.l (%sp)+,0x971c
+2:  move.b #0xac,0x91f0
+3:  bra.s 3b
+    .long 0x454e4447
+
     .section .seg2,"ax"
     move.w %sr,0x92a0
     movem.l %d0-%d7/%a0-%a4/%a6,0x9200
