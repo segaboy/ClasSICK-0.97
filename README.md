@@ -1,10 +1,19 @@
 # ClasSICK 0.97
 
+## Current System Disk result
+
+On December 14, three Windows BootHush trials per target reached the
+same stops. The Mac returned from `CharWidth` and requested `$A9D2`.
+The installed 286 stopped at `Launch`. Neither completed startup.
+[Windows qualification](docs/development/system-disk-charwidth-20261214.md).
+
+## Earlier milestones
+
 On December 11, the normal Macintosh 128K ROM and installed 286 each
 passed the supplied System Disk's SetApplBase call in three unassisted
 BootHush cold starts. Startup now stops at the unimplemented GetResource
 request, before Finder. The full System Disk boot remains incomplete.
-[Current boot results](docs/development/system-disk-set-appl-base-20261211.md).
+[December 11 results](docs/development/system-disk-set-appl-base-20261211.md).
 
 Later on December 11, an unqualified Linux developer build with a disk-backed
 GetResource answered the selected disk's first resource request on both targets

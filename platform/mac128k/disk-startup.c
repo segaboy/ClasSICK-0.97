@@ -132,6 +132,8 @@ extern volatile uint32_t cs_mac_jhide_cursor, cs_mac_jshow_cursor;
 extern volatile int16_t cs_mac_cursor_level;
 extern volatile uint32_t cs_mac_top_map, cs_mac_system_map_handle;
 extern volatile uint16_t cs_mac_system_ref, cs_mac_current_ref, cs_mac_resource_load, cs_mac_resource_error;
+extern volatile uint32_t cs_mac_te_scrap_length, cs_mac_te_scrap_handle;
+extern volatile uint8_t cs_mac_current_cursor[68];
 extern const uint8_t cs_mac_system_filename[20];
 
 uint32_t cs_mac_trap_target(uint32_t word)
@@ -1022,8 +1024,8 @@ uint32_t cs_mac_te_init_request(void)
 {
     const uint32_t handle = cs_mac_allocate_startup_ptr(0, 0xa122u);
     if (handle == UINT32_MAX || cs_mac_memory_error) return 0;
-    put_guest_long(GUEST(0x0ab4u), handle);
-    put_guest_long(GUEST(0x0ab0u), 0);
+    cs_mac_te_scrap_handle = handle;
+    cs_mac_te_scrap_length = 0;
     return 1;
 }
 
@@ -1056,9 +1058,8 @@ uint32_t cs_mac_set_cursor_request(uint32_t stack)
     if (!frame || !caller_pc_ok(guest_long(GUEST(frame)))) return 0;
     uint32_t record = file_parameter(guest_long(GUEST(frame + 4u)), CURSOR_RECORD_BYTES, frame, frame + SET_CURSOR_FRAME_BYTES);
     if (!record || overlaps(record, record + CURSOR_RECORD_BYTES, 0x0844u, 0x0844u + CURSOR_RECORD_BYTES)) return 0;
-    volatile uint8_t *const target = GUEST(0x0844u);
     const volatile uint8_t *const source = GUEST(record);
-    for (unsigned i = 0; i < CURSOR_RECORD_BYTES; ++i) target[i] = source[i];
+    for (unsigned i = 0; i < CURSOR_RECORD_BYTES; ++i) cs_mac_current_cursor[i] = source[i];
     return 1;
 }
 

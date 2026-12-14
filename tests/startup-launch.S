@@ -577,6 +577,53 @@
 3:  bra.s 3b
     .long 0x454e4443
 
+    /* SPEC-0193. Snapshot the whole GrafPort before the first call. On a refusal
+       the host can still check the live result slot, ResErr and port. */
+    .section .app11,"ax"
+    pea -4(%a5)
+    .word 0xa86e                /* InitGraf */
+    pea 0x9c00
+    .word 0xa86f                /* OpenPort */
+#ifdef APPLICATION_FONT
+    move.w #1,-(%sp)
+#else
+    move.w #3,-(%sp)
+#endif
+    .word 0xa887                /* TextFont */
+#ifdef DEFAULT_SIZE
+    clr.w -(%sp)
+#elif defined(ABSENT_SIZE)
+    move.w #13,-(%sp)
+#else
+    move.w #12,-(%sp)
+#endif
+    .word 0xa88a                /* TextSize */
+#ifdef STYLED
+    move.w #0x0100,-(%sp)
+    .word 0xa888                /* TextFace */
+#endif
+#ifdef SPACED
+    move.l #0x00010000,0x9c4c   /* spExtra */
+#endif
+    movea.l #0x9c00,%a0
+    movea.l #0x9720,%a1
+    copy_bytes 108
+    move.w #0x7d13,0xa60
+    move.l %sp,0x9700
+    .macro width_sample code, dest
+    move.w #0x6bb6,-(%sp)
+    move.w #\code,-(%sp)
+    .word 0xa88d                /* CharWidth */
+    move.w (%sp)+,\dest
+    .endm
+    width_sample 0x20,0x9704
+    width_sample 0x21,0x9706
+    width_sample 0x7f,0x9708
+    move.l %sp,0x970a
+    move.b #0xac,0x91f0
+3:  bra.s 3b
+    .long 0x454e4444
+
     .section .seg2,"ax"
     move.w %sr,0x92a0
     movem.l %d0-%d7/%a0-%a4/%a6,0x9200

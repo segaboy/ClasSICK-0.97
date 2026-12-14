@@ -51,6 +51,13 @@ CASES = {"launch-finder": ("launch", True, "plain"), "file-absent": ("nofile", F
          "port-services": ("launch", True, "graf-qp"), "port-nograf": ("launch", False, "graf-qp-nograf"),
          "port-odd": ("launch", False, "graf-qp-odd"), "port-text-nothing": ("launch", False, "graf-qp-noport"),
          "port-bad-region": ("launch", False, "graf-qp-badrgn"), "port-no-window-port": ("launch", False, "graf-qp-nowm")}
+FONT_CASES = {
+    "width-system": None, "width-override": None, "width-default": "DEFAULT_SIZE",
+    "width-application": "APPLICATION_FONT", "width-face": "STYLED",
+    "width-extra": "SPACED", "width-absent": "ABSENT_SIZE",
+}
+for case, variant in FONT_CASES.items():
+    CASES[case] = ("launch", variant in (None, "DEFAULT_SIZE"), case)
 ICON = bytes(0xc0 + i for i in range(8))
 FONT = bytes(0x30 + i for i in range(24))      # an authored stand-in payload for the system font resource
 APPFONT = bytes(0x70 + i for i in range(24))   # the application's own 'FONT' 12 in the chain case: different bytes
@@ -215,6 +222,14 @@ def cursor_forks(app, seg2):
     return application_fork, code1, code2, resource_map([(b"CURS", [(5, 0, CURS_SYS)])])
 
 
+def width_font(normal, missing):
+    """Two synthetic characters, one missing, plus the fallback. Two one-word rows."""
+    header = struct.pack(">13H", 0x9000, 0x20, 0x21, 9, 0, 0xffff, 9, 2, 11, 1, 1, 0, 1)
+    image = bytes.fromhex("1234 5678")
+    locations = struct.pack(">4H", 0, 3, 3, 7)
+    return header + image + locations + struct.pack(">4H", normal, 0xffff, missing, 0xffff)
+
+
 def case_forks(tools, tmp):
     """kind -> (Finder fork, segment 1 bytes, segment 2 bytes or None, System fork) for every authored application."""
     fork, code1 = finder_fork(application(tools, tmp))
@@ -241,6 +256,18 @@ def case_forks(tools, tmp):
     for kind, define in (("graf-qp", None), ("graf-qp-nograf", "NOGRAF"), ("graf-qp-odd", "ODD"), ("graf-qp-noport", "NOPORT"),
                          ("graf-qp-badrgn", "BADRGN"), ("graf-qp-nowm", "NOWM")):
         forks[kind] = (*multi_fork(section_bytes(tools, tmp, ".app10", b"ENDC", define), seg2), system_fork(True))
+    system = resource_map([(b"FONT", [(396, 0, width_font(4, 7))])])
+    for name, variant in FONT_CASES.items():
+        app = section_bytes(tools, tmp, ".app11", b"ENDD", variant)
+        fork, code1, code2 = multi_fork(app, seg2)
+        if name == "width-override":
+            # Same family and size in both maps. Only the application returns 6 and 9.
+            rows = [(0, 1), (0, 2), (SEG2_ROUTINE, 2), (0, 3)]
+            code0 = struct.pack(">4I", ABOVE2, BELOW, 32, 32) + b"".join(
+                struct.pack(">HHHH", offset, 0x3f3c, number, 0xa9f0) for offset, number in rows)
+            fork = resource_map([(b"CODE", [(0, 0, code0), (1, 0, code1), (2, 0, code2)]),
+                                 (b"ICON", [(128, 4, ICON)]), (b"FONT", [(396, 0, width_font(6, 9))])])
+        forks[name] = fork, code1, code2, system
     return forks
 
 
@@ -835,6 +862,24 @@ def check_launch(machine, trace, code1):
         raise ValueError(f"{machine}: " + "; ".join(problems))
 
 
+def check_font(name, ranges, code1):
+    trace, transcript, port, error, result = ranges
+    sp, normal, missing, outside, after = struct.unpack_from(">I3HI", transcript)
+    if sp != multi_layout(code1, None)["sp"] or trace[1] or port != transcript[32:140]:
+        raise ValueError(f"{name}: missing pre-call snapshot, changed GrafPort or bad stack")
+    font, face, size, extra = struct.unpack_from(">HB3xHI", port, 68)
+    expected = (1 if name == "width-application" else 3, int(name == "width-face"),
+                {"width-default": 0, "width-absent": 13}.get(name, 12), 65536 if name == "width-extra" else 0)
+    if (font, face, size, extra) != expected:
+        raise ValueError(f"{name}: wrong input port")
+    if CASES[name][1]:
+        widths = (6, 9, 9) if name == "width-override" else (4, 7, 7)
+        if trace[0] != 0xac or after != sp or (normal, missing, outside) != widths or error != bytes(2):
+            raise ValueError(f"{name}: wrong widths, stack, guard or ResErr")
+    elif trace[0] != 0x5a or result != bytes.fromhex("6bb6") or error != bytes.fromhex("7d13") or any(transcript[4:14]):
+        raise ValueError(f"{name}: refusal changed result, ResErr or transcript")
+
+
 def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     pc = machine == "pc286"
     _, runs, kind = CASES[name]
@@ -846,7 +891,13 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     mac_runs = runs and not pc
     opts += ["--until", f"{base + GUARD}:1:172"] if mac_runs else (
         ["--until-post", "0xd2"] if pc else ["--until-pc", str(layout["startup_stop_pc"])])
-    if wm:
+    if name in FONT_CASES:
+        opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
+        if not pc:
+            slot = multi_layout(code1, None)["sp"] - 2
+            opts += ["--inspect", "0x9700:140", "--inspect", "0x9c00:108",
+                     "--inspect", "0xa60:2", "--inspect", f"{slot}:2"]
+    elif wm:
         opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
         if not pc:
             opts += WM_INSPECT[name]
@@ -878,7 +929,9 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     seen = ranges[0]
     if row["status"] != "condition_met" or (not mac_runs and pc and row["post"] != 0xd2):
         raise ValueError(f"{machine}/{name}: wrong terminal ({row['status']})")
-    if wm and not pc:
+    if name in FONT_CASES and not pc:
+        check_font(name, ranges, code1)
+    elif wm and not pc:
         check_windows(machine, name, seen, ranges, code1)
     elif mm and not pc:
         check_masters(machine, name, seen, ranges[1], code1)
@@ -896,7 +949,7 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
         check_graf(machine, name, seen, ranges[1], ranges[2], ranges[3], code1)
     elif multi and not pc:
         check_multi(machine, name, seen, ranges[1], ranges[2], code1, code2)
-    elif multi or graf or wm or mm or sc or ch or al or cu or qp:
+    elif multi or graf or wm or mm or sc or ch or al or cu or qp or name in FONT_CASES:
         if seen[0] != 0x5a or seen[1] or any(seen[2:]):
             raise ValueError(f"{machine}/{name}: a refused launch left a trace: {seen.hex()}")
     elif mac_runs:
@@ -907,33 +960,42 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
 
 
 def sequence(exe, runtime, disk, layout):
-    """The selected disk's request order on the Mac, as ordered checkpoints in two cold observations (BootHush takes at most
-    32 addresses in one): the startup services through the Finder's file-information call, the Launch request, the Finder's
-    Toolbox requests that are served (FlushEvents, InitGraf, InitFonts, InitWindows and six MoreMasters calls, the count its
-    own arithmetic over the zone record's moreMast gives); then, from InitWindows, the requests after them that are served
-    (ZeroScrap, GetResource and its return to the Finder, InfoScrap) and the first request that is refused (LoadSeg for segment 2, which
-    does not fit the startup application zone, then the profile's stop)."""
+    """Observe two overlapping windows of at most 32 linked ROM addresses.
+
+    Require the complete sequence. Matching partial runs cannot prove that the Finder
+    reached CharWidth. Read only the decoded trap word in our own Line-A gateway.
+    """
     head = ["sys_error_pc", "sys_error_return_pc", "line_a_pc", "open_pc", "close_pc", "new_handle_sys_clear_pc",
             "init_appl_zone_pc", "rdrvr_install_pc", "release_resource_pc", "get_resource_pc", "detach_resource_pc",
             "compact_mem_sys_pc", "block_move_pc", "block_move_pc", "get_file_info_pc", "launch_pc", "flush_events_pc",
             "line_a_pc", "init_graf_pc", "line_a_pc", "init_fonts_pc", "line_a_pc", "init_windows_pc", "line_a_pc",
             "more_masters_pc", "more_masters_pc", "more_masters_pc", "more_masters_pc", "more_masters_pc", "more_masters_pc"]
     tail = ["init_windows_pc", "more_masters_pc", "line_a_pc", "zero_scrap_pc", "line_a_pc", "get_resource_pc",
-            "get_resource_return_pc", "line_a_pc", "info_scrap_pc", "line_a_pc", "load_seg_pc", "startup_stop_pc"]
+            "get_resource_return_pc", "line_a_pc", "info_scrap_pc", "line_a_pc", "load_seg_pc",
+            "te_init_pc", "get_cursor_pc", "set_cursor_pc", "show_cursor_pc", "get_next_event_pc",
+            "get_wmgr_port_pc", "open_port_pc", "new_rgn_pc", "rect_rgn_pc", "text_font_pc",
+            "char_width_pc", "char_width_return_pc", "line_a_pc", "selector_pc"]
+    layout = dict(layout, selector_pc=ir.service_checkpoint(runtime, layout))
 
     def observe(names):
         pcs = [layout[n] for n in names]
-        row = boot.guest(exe, "mac128k", ["--rom", runtime, "--floppy", disk, "--until-pc-sequence", ":".join(map(str, pcs))],
-                         1500000000)
+        if sha(disk) != boot.SELECTED:
+            raise ValueError("unexpected System Disk")
+        row = boot.guest(exe, "mac128k", ["--rom", runtime, "--floppy", disk, "--mac-cpu-state", "1",
+                         "--until-pc-sequence", ":".join(map(str, pcs))], 2300000000)
+        if sha(disk) != boot.SELECTED:
+            raise ValueError("System Disk changed during observation")
         trace = row["pc_sequence"]
         n, cycles = trace["count"], trace["cycles"]
-        if (trace["addresses"] != pcs or n != len(cycles) or not 0 <= n <= len(pcs) or any(b <= a for a, b in zip(cycles, cycles[1:])) or
-                row["status"] not in ("condition_met", "cycle_limit", "halted", "machine_fault") or
-                (row["status"] == "condition_met") != (n == len(pcs)) or (n == len(pcs) and row["pc"] != pcs[-1])):
-            raise ValueError("unrecognized ordered observation")
-        return names[:n], cycles, row["status"]
-    first, second = observe(head), observe(tail)
-    return dict(checkpoints=first[0] + second[0], cycles=[first[1], second[1]], stop=second[2] if first[2] == "condition_met" else first[2])
+        if (trace["addresses"] != pcs or n != len(cycles) or n != len(pcs) or
+                any(b <= a for a, b in zip(cycles, cycles[1:])) or row["status"] != "condition_met" or row["pc"] != pcs[-1]):
+            raise ValueError(f"incomplete selected sequence: {row['status']}, reached {n} of {len(pcs)}")
+        return cycles, row["cpu"]["d"][1]
+    first, _ = observe(head)
+    second, word = observe(tail)
+    if first[head.index("init_windows_pc")] != second[0] or not 0xa000 <= word <= 0xafff:
+        raise ValueError("startup windows disagree or the following trap is invalid")
+    return dict(checkpoints=head + tail, cycles=[first, second], following_trap=f"{word:04X}", stop="condition_met")
 
 
 def run(args):

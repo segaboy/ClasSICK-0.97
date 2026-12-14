@@ -293,6 +293,9 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             service_pcs["info_scrap_pc"] = symbols["cs_mac_info_scrap"]
             service_pcs["zero_scrap_pc"] = symbols["cs_mac_zero_scrap"]
             service_pcs["load_seg_pc"] = symbols["cs_mac_load_seg"]
+            for name in ("te_init", "get_cursor", "set_cursor", "get_next_event", "get_wmgr_port",
+                         "open_port", "new_rgn", "rect_rgn", "text_font", "char_width", "char_width_return"):
+                service_pcs[name + "_pc"] = symbols["cs_mac_" + name]
             service_pcs["get_resource_publish_pc"] = symbols["cs_mac_get_resource_publish"]
             service_pcs["init_fonts_pc"] = symbols["cs_mac_init_fonts"]
             service_pcs["init_fonts_return_pc"] = symbols["cs_mac_init_fonts_return"]
@@ -383,7 +386,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
                      exception_vectors=list(vectors[2:]), ram_data_start=symbols["__data_start"],
                      ram_bss_end=symbols["__bss_end"], mount_work_begin=work_begin, mount_work_end=work_end,
                      mount_stack_top=mount_stack, entry_stack_top=0x7800,
-                     **service_pcs, c_stack_frames=dict(sorted(frames.items())),
+                     **service_pcs, c_stack_frames=dict(sorted(frames.items())), c_stack_depths=depths,
                      iwm_wire_bytes=706, iwm_decoded_bytes=524),
             pc=dict(payload_sha256=sha(binary), installed_disk_sha256=package["images"]["hard-disk.img"],
                     entry=int(entry[1], 16), start_pc=0x10000+int(entry[1], 16),

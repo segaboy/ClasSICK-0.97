@@ -409,6 +409,8 @@ cs_mac_new_rgn:
     move.l %a0,__mount_stack_top-6
     movem.l __mount_stack_top-22,%d0-%d1/%a0-%a1/%a7
     move.w __mount_stack_top-2,%sr
+    .global \name\()_return
+\name\()_return:
     rts
 .L\name\()_refused:
     movem.l __mount_stack_top-22,%d0-%d1/%a0-%a1/%a7

@@ -100,6 +100,8 @@ def run(args):
     layout=rec["pc"]
     checkpoints=[layout[k] for k in ("init_resources_pc","init_resources_publish_pc","startup_step_pc")]
     catalog={key:name for key,name in labels.catalog().items() if name not in NATIVE}
+    # SPEC-0169. Qualify the Launch label with the other authored trap controls.
+    catalog[0x9f2] = "Launch"
     with TemporaryDirectory(dir=out) as scratch:
         tmp=Path(scratch)
         controls=verify_controls(exe,fixed,tmp,catalog)
@@ -132,6 +134,8 @@ def run(args):
         samples=[]
         for _ in range(3):
             samples.append(after_return(exe,fixed,disk,checkpoints,catalog))
+        if "launch_pc" in rec["mac"] and (samples[0]["category"], samples[0]["service"]) != ("unhandled-trap", "Launch"):
+            raise ValueError("selected 286 startup stopped before the expected Launch boundary")
         if not (samples.count(samples[0])==3 and sha(original)==boot.SELECTED and sha(disk)==transport and
                 sha(fixed)==rec["pc"]["installed_disk_sha256"] and sha(exe)==OBSERVER):
             raise ValueError("cold starts or input identity differed")

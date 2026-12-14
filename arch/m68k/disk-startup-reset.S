@@ -23,6 +23,10 @@
     .global cs_mac_resource_load,cs_mac_resource_error,cs_mac_system_filename
     .set cs_mac_resource_load,0xa5e
     .set cs_mac_resource_error,0xa60
+    .global cs_mac_te_scrap_length,cs_mac_te_scrap_handle,cs_mac_current_cursor
+    .set cs_mac_te_scrap_length,0xab0
+    .set cs_mac_te_scrap_handle,0xab4
+    .set cs_mac_current_cursor,0x844
     .set cs_mac_system_filename,0xad8
     .section .vectors,"a"
     .global cs_mac_startup_vectors

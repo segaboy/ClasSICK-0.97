@@ -124,7 +124,7 @@ int main(void)
     REQUIRE(locate(&f,OWN1,-7,&plan)==CS_GET_FOUND);
     REQUIRE(plan.length==PAYLOAD && plan.id==0xfff9u && plan.attributes==0x40u && plan.offset==DATA_AT+4u);
     REQUIRE(plan.record==28u+18u && f.work.map_length==MAP_BYTES && f.work.ready==1u);
-    first_reads=reads;REQUIRE(first_reads==3u);            /* header, map and the length prefix */
+    first_reads=reads;REQUIRE(first_reads==3u && last_offset==DATA_AT); /* header, map and length prefix */
     REQUIRE(cs_startup_get_stream(&f.work,&plan,0,0)==1);
     deliveries=0;largest=0;memset(seen,0xee,sizeof seen);
     REQUIRE(cs_startup_get_stream(&f.work,&plan,sink,0x1234u)==1);
