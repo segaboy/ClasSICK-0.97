@@ -9,6 +9,10 @@ ROM coverage and other-disk results must not be inferred from those probes.
 
 ## December 14 Windows qualification
 
+The [latest trials](system-disk-insert-menu-20261214.md) reached AddResMenu
+on the Mac after five insertions. The bar remained empty on screen.
+The 286 refused Launch. Neither target completed boot.
+
 The [application detach trials](system-disk-application-detach-20261214.md)
 reached InsertMenu on the Mac with ResErr zero. The installed 286 still
 refused Launch. Neither completed startup.

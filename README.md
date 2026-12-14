@@ -2,10 +2,11 @@
 
 ## Current System Disk result
 
-On December 14 the Mac loaded menu 1, detached it and reached `InsertMenu`
-in three Windows BootHush trials. The installed 286 stopped at `Launch`
-in three runs. Neither completed startup.
-[Latest results](docs/development/system-disk-application-detach-20261214.md),
+On December 14 the Mac inserted five menus in memory and reached
+`AddResMenu` in three Windows BootHush trials. The bar was still blank.
+The installed 286 stopped at `Launch` in three runs. Neither completed startup.
+[Latest results](docs/development/system-disk-insert-menu-20261214.md),
+[Application resource detachment](docs/development/system-disk-application-detach-20261214.md),
 [GetMenu results](docs/development/system-disk-get-menu-20261214.md),
 [InitMenus and empty bar](docs/development/system-disk-init-menus-20261214.md),
 [TENew results](docs/development/system-disk-te-new-20261214.md) and

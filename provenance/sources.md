@@ -5473,3 +5473,8 @@ cover standard menu items, their resident record and the size message.
 
 The [published resource ownership rules](records/SRC-0662-startup-application-detach.md)
 cover detaching while preserving the old block and reloading under a new handle.
+
+## SRC-0663 - InsertMenu and the pull-down list
+
+The [published insertion interface](records/SRC-0663-startup-insert-menu.md)
+describes order, duplicate handling, positioning and submenu requests.

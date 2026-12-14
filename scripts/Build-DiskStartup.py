@@ -298,14 +298,17 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             for name in ("te_init", "get_cursor", "set_cursor", "get_next_event", "get_wmgr_port",
                          "open_port", "new_rgn", "rect_rgn", "text_font", "char_width", "char_width_return",
                          "te_new", "te_new_return", "init_menus", "init_menus_return",
-                         "get_menu", "get_menu_return", "standard_menu"):
+                         "get_menu", "get_menu_return", "standard_menu", "insert_menu", "insert_menu_return"):
                 service_pcs[name + "_pc"] = symbols["cs_mac_" + name]
             cell, proc = symbols["cs_mac_menu_last_handle"], symbols["cs_mac_menu_proc"]
             if (cell & 1 or not symbols["__bss_start"] <= cell <= symbols["__bss_end"] - 4 or
                     proc & 1 or not 0x400104 <= proc <= symbols["__rom_code_end"] - 4 or
                     int.from_bytes(image[proc - 0x400000:proc - 0x400000 + 4], "big") != service_pcs["standard_menu_pc"]):
                 raise ValueError("unexpected menu handle storage or procedure")
-            menu_state = dict(menu_last_handle=cell, menu_proc_handle=proc)
+            count = symbols["cs_mac_menu_count"]
+            if count & 1 or not symbols["__bss_start"] <= count <= symbols["__bss_end"] - 2:
+                raise ValueError("menu count outside startup state")
+            menu_state = dict(menu_last_handle=cell, menu_proc_handle=proc, menu_count=count)
             service_pcs["get_resource_publish_pc"] = symbols["cs_mac_get_resource_publish"]
             service_pcs["init_fonts_pc"] = symbols["cs_mac_init_fonts"]
             service_pcs["init_fonts_return_pc"] = symbols["cs_mac_init_fonts_return"]

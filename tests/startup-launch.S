@@ -810,6 +810,68 @@
 3:  bra.s 3b
     .long 0x454e4447
 
+    /* SPEC-0198. Three independently authored pull-down menus. */
+    .section .app15,"ax"
+    pea -4(%a5)
+    .word 0xa86e
+    .word 0xa8fe
+    .word 0xa912
+    .word 0xa930
+    move.l %sp,0x9700
+    move.l 0xa1c,0x9704
+    movea.l 0xa1c,%a0
+    move.l (%a0),0x9708
+    .macro fetch_menu number,dest
+    clr.l -(%sp)
+    move.w #\number,-(%sp)
+    .word 0xa9bf
+    move.l (%sp)+,\dest
+    move.l \dest,-(%sp)
+    .word 0xa992
+    .endm
+    .macro insert_menu cell,where
+    move.w #0x7d13,0xa60
+    move.l \cell,-(%sp)
+    move.w #\where,-(%sp)
+    .word 0xa935
+    .endm
+    fetch_menu 37,0x970c
+#ifdef INS_FULL
+    moveq #2,%d0
+    .word 0xa11e
+    addq.l #2,%a0
+    move.l %a0,0x130
+#endif
+#ifdef INS_SUBMENU
+    insert_menu 0x970c,-1
+#elif defined(INS_BAD)
+    move.l #0x9d00,0x9710
+    insert_menu 0x9710,0
+#else
+    insert_menu 0x970c,0
+#endif
+    move.w 0xa60,0x9720
+    fetch_menu 38,0x9710
+    insert_menu 0x9710,0
+    move.w 0xa60,0x9722
+    fetch_menu 39,0x9714
+#ifdef INS_MISSING
+    insert_menu 0x9714,99
+#else
+    insert_menu 0x9714,52
+#endif
+    move.w 0xa60,0x9724
+    insert_menu 0x970c,0         /* duplicate handle, no effect */
+    move.l %sp,0x9718
+    movea.l 0xa1c,%a0
+    move.l (%a0),0x971c
+    movea.l (%a0),%a0
+    movea.l #0x9740,%a1
+    copy_bytes 30
+    move.b #0xac,0x91f0
+3:  bra.s 3b
+    .long 0x454e4448
+
     .section .seg2,"ax"
     move.w %sr,0x92a0
     movem.l %d0-%d7/%a0-%a4/%a6,0x9200

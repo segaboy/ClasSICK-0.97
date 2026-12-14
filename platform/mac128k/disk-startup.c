@@ -71,6 +71,7 @@ extern void cs_mac_init_graf(void);
 extern void cs_mac_init_windows(void);
 extern void cs_mac_init_menus(void);
 extern void cs_mac_get_menu(void);
+extern void cs_mac_insert_menu(void);
 extern const uint32_t cs_mac_menu_proc;
 extern void cs_mac_info_scrap(void);
 extern void cs_mac_zero_scrap(void);
@@ -161,6 +162,7 @@ uint32_t cs_mac_trap_target(uint32_t word)
     int init_windows = word == 0xa912u;
     int init_menus = word == 0xa930u;
     int get_menu = word == 0xa9bfu;
+    int insert_menu = word == 0xa935u;
     int more_masters = word == 0xa036u;
     int set_appl_limit = word == 0xa02du;
     int dispos_handle = word == 0xa023u;
@@ -186,7 +188,8 @@ uint32_t cs_mac_trap_target(uint32_t word)
     int text_size = word == 0xa88au;
     int char_width = word == 0xa88du;
     int toolbox = init_resources || get_resource || release_resource || detach_resource || init_fonts || sys_error ||
-        launch || load_seg || init_graf || init_windows || init_menus || get_menu || info_scrap || zero_scrap || te_init || te_new ||
+        launch || load_seg || init_graf || init_windows || init_menus || get_menu || insert_menu ||
+        info_scrap || zero_scrap || te_init || te_new ||
         init_dialogs || init_all_packs || get_cursor || set_cursor || event || get_wmgr_port || open_port ||
         set_port || get_port || new_rgn || rect_rgn || set_rect_rgn || text_font || text_face || text_mode ||
         text_size || char_width;
@@ -217,6 +220,8 @@ uint32_t cs_mac_trap_target(uint32_t word)
         return init_menus ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_get_menu)
         return get_menu ? target : 0;
+    if (target == (uint32_t)(uintptr_t)cs_mac_insert_menu)
+        return insert_menu ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_info_scrap)
         return info_scrap ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_zero_scrap)
@@ -1152,6 +1157,8 @@ static uint32_t port_cell(void)
  * The bar uses the same monochrome drawing rules as InitWindows. */
 #define EMPTY_MENU_BYTES 12u
 static uint8_t menus_ready;
+static uint32_t menu_list_master, menu_list_data;
+volatile uint16_t cs_mac_menu_count;
 uint32_t cs_mac_init_menus_request(uint32_t stack)
 {
     uint32_t frame = file_parameter(stack, 4u, 0, 0);
@@ -1182,6 +1189,9 @@ uint32_t cs_mac_init_menus_request(uint32_t stack)
     cs_window_empty_bar((uint8_t *)(uintptr_t)screen);
     heap = next;
     cs_mac_menu_list = handle;
+    menu_list_master = handle;
+    menu_list_data = data;
+    cs_mac_menu_count = 0;
     menus_ready = 1;
     return 1;
 }
@@ -1372,6 +1382,15 @@ static volatile uint32_t menu_resource __attribute__((section(".map_work"), alig
 volatile uint32_t cs_mac_menu_last_handle;
 static uint32_t menu_last_bytes;
 
+static const uint8_t *menu_font(uint32_t frame, uint32_t bytes, cs_font_header *font)
+{
+    font_handle = 0;
+    if (!load_resource(frame, bytes, guest_long(GUEST(frame)), CS_STARTUP_FONT_TYPE, CS_STARTUP_SYSTEM_FONT_ID,
+                       (uint32_t)(uintptr_t)&font_handle, 0) || !font_handle) return 0;
+    const uint8_t *bitmap = (const uint8_t *)(uintptr_t)(guest_long(GUEST(font_handle)) & 0x00ffffffu);
+    return cs_font_parse(bitmap, chain_plan.length, font) == CS_FONT_OK ? bitmap : 0;
+}
+
 static int size_menu(uint32_t frame, uint32_t bytes, uint32_t handle, uint32_t length, int live)
 {
     const uint32_t pc = guest_long(GUEST(frame));
@@ -1385,14 +1404,10 @@ static int size_menu(uint32_t frame, uint32_t bytes, uint32_t handle, uint32_t l
 
     /* InitFonts established this System FONT. Keep the menu extent in a
      * local because looking up the font reuses the resource plan. */
-    font_handle = 0;
-    if (!load_resource(frame, bytes, pc, CS_STARTUP_FONT_TYPE, CS_STARTUP_SYSTEM_FONT_ID,
-                       (uint32_t)(uintptr_t)&font_handle, 0) || !font_handle) return 0;
-    const uint8_t *bitmap = (const uint8_t *)(uintptr_t)(guest_long(GUEST(font_handle)) & 0x00ffffffu);
     cs_font_header font;
+    const uint8_t *bitmap = menu_font(frame, bytes, &font);
     cs_menu_size size;
-    if (cs_font_parse(bitmap, chain_plan.length, &font) != CS_FONT_OK ||
-        !cs_menu_measure((const uint8_t *)(uintptr_t)data, length, &font, bitmap, &size)) return 0;
+    if (!bitmap || !cs_menu_measure((const uint8_t *)(uintptr_t)data, length, &font, bitmap, &size)) return 0;
     put_guest_word(GUEST(data + 2u), size.width);
     put_guest_word(GUEST(data + 4u), size.height);
     if (!live) put_guest_long(GUEST(data + 6u), proc);
@@ -1430,6 +1445,99 @@ uint32_t cs_mac_standard_menu_request(uint32_t stack)
     const int ok = size_menu(frame, MENU_PROC_FRAME_BYTES, cs_mac_menu_last_handle, menu_last_bytes, 1);
     cs_mac_resource_error = error;
     return ok;
+}
+
+/* SPEC-0198. The list has a stable master pointer. Its first growth
+ * replaces the empty payload without moving the master or any menu. */
+#define INSERT_MENU_FRAME_BYTES 10u
+#define MENU_CAPACITY 16u
+#define MENU_ENTRY_BYTES 6u
+#define MENU_LIST_BYTES (EMPTY_MENU_BYTES + MENU_CAPACITY * MENU_ENTRY_BYTES)
+
+static int menu_write_safe(uint32_t frame, uint32_t pc, uint32_t at, unsigned bytes)
+{
+    return !overlaps(frame, frame + INSERT_MENU_FRAME_BYTES, at, at + bytes) &&
+           (pc >= 0x400000u || !overlaps(pc & 0x1ffffu, (pc & 0x1ffffu) + 2u, at, at + bytes));
+}
+
+static uint32_t menu_record(uint32_t handle, uint32_t length)
+{
+    if (length < 16u || !cs_startup_get_resident(&heap, handle, length)) return 0;
+    uint32_t record = guest_long(GUEST(handle)) & 0x00ffffffu;
+    if (record != handle + CS_STARTUP_GET_MASTER_BYTES || !guest_word(GUEST(record)) ||
+        guest_long(GUEST(record + 6u)) != (uint32_t)(uintptr_t)&cs_mac_menu_proc) return 0;
+    return record;
+}
+
+uint32_t cs_mac_insert_menu_request(uint32_t stack)
+{
+    const uint32_t frame = file_parameter(stack, INSERT_MENU_FRAME_BYTES, 0, 0);
+    if (!menus_ready || !resource_chain_context(frame, INSERT_MENU_FRAME_BYTES)) return 0;
+    const uint32_t pc = guest_long(GUEST(frame)), handle = guest_long(GUEST(frame + 6u));
+    const uint16_t before = guest_word(GUEST(frame + 4u));
+    const unsigned count = cs_mac_menu_count;
+    if (!caller_pc_ok(pc) || !handle || before == 0xffffu || count > MENU_CAPACITY ||
+        cs_mac_menu_list != menu_list_master || guest_long(GUEST(menu_list_master)) != menu_list_data ||
+        !menu_write_safe(frame, pc, menu_list_master, 4u) ||
+        !menu_write_safe(frame, pc, menu_list_data, count ? MENU_LIST_BYTES : EMPTY_MENU_BYTES)) return 0;
+
+    volatile uint8_t *list = GUEST(menu_list_data);
+    const unsigned used = count * MENU_ENTRY_BYTES;
+    const unsigned right = count ? guest_word(list + 2) : 8u;
+    if (guest_word(list) != used || right > INT16_MAX) return 0;
+    unsigned pos = used, left = right, previous = 0;
+    for (unsigned at = 0; at < used; at += MENU_ENTRY_BYTES) {
+        uint32_t member = guest_long(list + 6u + at);
+        uint32_t data = menu_record(member, 16u);
+        unsigned x = guest_word(list + 10u + at);
+        if (!data || x <= previous || x >= right) return 0;
+        if (member == handle) return 1;
+        if (guest_word(GUEST(data)) == before) { pos = at; left = x; }
+        previous = x;
+    }
+    if (handle != cs_mac_menu_last_handle) return 0;
+    uint32_t data = menu_record(handle, menu_last_bytes);
+    if (!data || 15u + GUEST(data)[14] >= menu_last_bytes) return 0;
+    for (unsigned at = 0; at < used; at += MENU_ENTRY_BYTES) {
+        uint32_t member = guest_long(list + 6u + at);
+        if (guest_word(GUEST(member + 4u)) == guest_word(GUEST(data))) return 1;
+    }
+    if (count == MENU_CAPACITY) return 1;
+
+    const uint16_t error = cs_mac_resource_error;
+    cs_font_header font;
+    const uint8_t *bitmap = menu_font(frame, INSERT_MENU_FRAME_BYTES, &font);
+    cs_mac_resource_error = error;
+    if (!bitmap) return 0;
+    unsigned advance = 12u;
+    for (unsigned i = 0; i < GUEST(data)[14]; ++i) {
+        unsigned step;
+        if (cs_font_glyph_width(&font, bitmap, GUEST(data)[15u + i], &step) != CS_FONT_OK) return 0;
+        advance += step;
+    }
+    if (advance > INT16_MAX - right) return 0;
+    if (!count) {
+        cs_startup_heap next = heap;
+        cs_mm_reply reply;
+        if (!cs_startup_new_ptr(&next, CS_STARTUP_APP_ZONE, cs_mac_application_limit,
+                                0xa11eu, MENU_LIST_BYTES, &reply) || reply.code != CS_MM_NO_ERROR ||
+            !menu_write_safe(frame, pc, reply.value, MENU_LIST_BYTES)) return 0;
+        list = GUEST(reply.value);
+        for (unsigned i = 0; i < MENU_LIST_BYTES; ++i) list[i] = 0;
+        heap = next;
+        menu_list_data = reply.value;
+        put_guest_long(GUEST(menu_list_master), menu_list_data);
+    }
+    for (unsigned at = used; at > pos; at -= MENU_ENTRY_BYTES) {
+        put_guest_long(list + 6u + at, guest_long(list + at));
+        put_guest_word(list + 10u + at, (uint16_t)(guest_word(list + at + 4u) + advance));
+    }
+    put_guest_long(list + 6u + pos, handle);
+    put_guest_word(list + 10u + pos, (uint16_t)left);
+    put_guest_word(list, (uint16_t)(used + MENU_ENTRY_BYTES));
+    put_guest_word(list + 2, (uint16_t)(right + advance));
+    cs_mac_menu_count = (uint16_t)(count + 1u);
+    return 1;
 }
 
 uint32_t cs_mac_char_width_request(uint32_t stack)
@@ -1645,6 +1753,7 @@ int cs_mac_load_startup_disk(void)
         cs_trap_set(&phase.traps,0x112,(uint32_t)(uintptr_t)cs_mac_init_windows)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x130,(uint32_t)(uintptr_t)cs_mac_init_menus)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1bf,(uint32_t)(uintptr_t)cs_mac_get_menu)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x135,(uint32_t)(uintptr_t)cs_mac_insert_menu)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1f9,(uint32_t)(uintptr_t)cs_mac_info_scrap)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1fc,(uint32_t)(uintptr_t)cs_mac_zero_scrap)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1cc,(uint32_t)(uintptr_t)cs_mac_te_init)==CS_TRAP_OK &&

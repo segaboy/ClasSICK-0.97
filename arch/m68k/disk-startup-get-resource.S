@@ -429,6 +429,7 @@ cs_mac_new_rgn:
     procedure_arguments cs_mac_te_new, cs_mac_te_new_request, 8
     procedure_arguments cs_mac_init_menus, cs_mac_init_menus_request, 0
     procedure_arguments cs_mac_get_menu, cs_mac_get_menu_request, 2
+    procedure_arguments cs_mac_insert_menu, cs_mac_insert_menu_request, 6
 
     /* Read-only master pointer to the original monochrome size procedure. */
     .global cs_mac_menu_proc

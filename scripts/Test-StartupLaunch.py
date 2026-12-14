@@ -72,6 +72,10 @@ GET_MENU_CASES = {"menu-app": None, "menu-system": None, "menu-absent": None,
 for case in GET_MENU_CASES:
     CASES[case] = ("launch", case in ("menu-app", "menu-system", "menu-absent"), case)
 DETACH_CASES = ("menu-detach-app", "menu-detach-system")
+INSERT_CASES = {"insert-before": None, "insert-unknown": "INS_MISSING", "insert-full": "INS_FULL",
+                "insert-submenu": "INS_SUBMENU", "insert-bad": "INS_BAD"}
+for case, variant in INSERT_CASES.items():
+    CASES[case] = ("launch", variant in (None, "INS_MISSING"), case)
 for case in DETACH_CASES:
     GET_MENU_CASES[case] = "MENU_DETACH"
     CASES[case] = ("launch", True, case)
@@ -284,6 +288,11 @@ def case_forks(tools, tmp):
         menu = {"menu-app": menu_fixture(53), "menu-detach-app": menu_fixture(53), "menu-truncated": menu_fixture(53)[:-1],
                 "menu-custom": menu_fixture(53, 1)}.get(name)
         forks[name] = (*multi_fork(app, seg2, menu=menu), resource_map(groups))
+    for name, variant in INSERT_CASES.items():
+        app = section_bytes(tools, tmp, ".app15", b"ENDH", variant)
+        items = [(37, 0, menu_fixture(52)), (38, 0, menu_fixture(53)), (39, 0, menu_fixture(54))]
+        groups = [(b"FONT", [(12, 0, width_font(4, 7))]), (b"MENU", items)]
+        forks[name] = (*multi_fork(app, seg2), resource_map(groups))
     return forks
 
 
@@ -978,6 +987,29 @@ def check_get_menu(name, ranges, code1, layout):
             raise ValueError(f"{name}: detach, old handle or reload differed")
 
 
+def check_insert(name, ranges, code1):
+    trace, log, cell, error, screen, count = ranges
+    sp, master, initial, first, second, third, after, data = struct.unpack_from(">8I", log)
+    if (sp != multi_layout(code1, None)["sp"] or not first or master + 4 != initial or
+            master != int.from_bytes(cell, "big") or error != bytes.fromhex("7d13") or
+            screen != wm_screen()[:1280] or trace[1]):
+        raise ValueError(f"{name}: wrong list, error word, stack or screen")
+    if not CASES[name][1]:
+        if trace[0] != 0x5a or any(log[20:]) or count != bytes(2):
+            raise ValueError(f"{name}: failed insertion published a list or returned")
+        return
+    if (trace[0] != 0xac or sp != after or data == initial or not APP_ZONE <= data < TOP or
+            log[32:38] != bytes.fromhex("7d13") * 3 or count != b"\0\3" or not second or not third
+            or len({first, second, third}) != 3):
+        raise ValueError(f"{name}: missing menus or duplicate was inserted")
+    order = (third, first, second) if name == "insert-before" else (first, second, third)
+    want = struct.pack(">3H", 18, 107, 0)
+    for at, handle in enumerate(order):
+        want += struct.pack(">IH", handle, 8 + 33 * at)
+    if log[64:94] != want + bytes(6):
+        raise ValueError(f"{name}: wrong order, spacing or list trailer")
+
+
 def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     pc = machine == "pc286"
     _, runs, kind = CASES[name]
@@ -989,7 +1021,12 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     mac_runs = runs and not pc
     opts += ["--until", f"{base + GUARD}:1:172"] if mac_runs else (
         ["--until-post", "0xd2"] if pc else ["--until-pc", str(layout["startup_stop_pc"])])
-    if name in GET_MENU_CASES:
+    if name in INSERT_CASES:
+        opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
+        if not pc:
+            opts += ["--inspect", "0x9700:94", "--inspect", "0xa1c:4", "--inspect", "0xa60:2",
+                     *screen_inspect(0, 20), "--inspect", f"{layout['menu_count']}:2"]
+    elif name in GET_MENU_CASES:
         opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
         if not pc:
             slot = multi_layout(code1, None)["sp"] - 4
@@ -1047,7 +1084,9 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     seen = ranges[0]
     if row["status"] != "condition_met" or (not mac_runs and pc and row["post"] != 0xd2):
         raise ValueError(f"{machine}/{name}: wrong terminal ({row['status']})")
-    if name in GET_MENU_CASES and not pc:
+    if name in INSERT_CASES and not pc:
+        check_insert(name, ranges, code1)
+    elif name in GET_MENU_CASES and not pc:
         check_get_menu(name, ranges, code1, layout)
     elif name in MENU_CASES and not pc:
         check_menus(name, ranges, code1)
@@ -1073,7 +1112,8 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
         check_graf(machine, name, seen, ranges[1], ranges[2], ranges[3], code1)
     elif multi and not pc:
         check_multi(machine, name, seen, ranges[1], ranges[2], code1, code2)
-    elif multi or kind.startswith("graf") or name in FONT_CASES or name in TE_CASES or name in MENU_CASES or name in GET_MENU_CASES:
+    elif (multi or kind.startswith("graf") or name in FONT_CASES or name in TE_CASES or
+          name in MENU_CASES or name in GET_MENU_CASES or name in INSERT_CASES):
         if seen[0] != 0x5a or seen[1] or any(seen[2:]):
             raise ValueError(f"{machine}/{name}: a refused launch left a trace: {seen.hex()}")
     elif mac_runs:
@@ -1087,7 +1127,7 @@ def sequence(exe, runtime, disk, layout):
     """Observe overlapping windows of at most 32 linked ROM addresses.
 
     Require the complete sequence. Matching partial runs cannot prove that the Finder
-    returned a menu and detached it. Check our handle cell, ResErr and the next decoded trap.
+    inserted the menus. Check our handle, insertion count, ResErr and next decoded trap.
     """
     head = ["sys_error_pc", "sys_error_return_pc", "line_a_pc", "open_pc", "close_pc", "new_handle_sys_clear_pc",
             "init_appl_zone_pc", "rdrvr_install_pc", "release_resource_pc", "get_resource_pc", "detach_resource_pc",
@@ -1101,17 +1141,18 @@ def sequence(exe, runtime, disk, layout):
             "get_wmgr_port_pc", "open_port_pc", "new_rgn_pc", "rect_rgn_pc", "text_font_pc",
             "char_width_pc", "char_width_return_pc", "line_a_pc", "te_new_pc", "te_new_return_pc",
             "line_a_pc", "init_menus_pc", "init_menus_return_pc", "line_a_pc", "get_menu_pc", "get_menu_return_pc"]
-    end = ["get_menu_return_pc", "line_a_pc", "detach_resource_pc", "detach_resource_return_pc",
-           "line_a_pc", "selector_pc"]
+    item = ["get_menu_pc", "get_menu_return_pc", "detach_resource_pc", "detach_resource_return_pc",
+            "insert_menu_pc", "insert_menu_return_pc"]
+    end = item[1:] + item * 4 + ["line_a_pc", "selector_pc"]
     layout = dict(layout, selector_pc=ir.service_checkpoint(runtime, layout))
 
-    def observe(names, inspect=None):
+    def observe(names, *spans):
         pcs = [layout[n] for n in names]
         if len(pcs) > 32:
             raise ValueError("checkpoint window exceeds observer capacity")
         if sha(disk) != boot.SELECTED:
             raise ValueError("unexpected System Disk")
-        options = ["--inspect", inspect] if inspect else []
+        options = [arg for span in spans for arg in ("--inspect", span)]
         try:
             row = boot.guest(exe, "mac128k", ["--rom", runtime, "--floppy", disk, "--mac-cpu-state", "1",
                              "--until-pc-sequence", ":".join(map(str, pcs)), *options], 2300000000)
@@ -1123,15 +1164,22 @@ def sequence(exe, runtime, disk, layout):
         if (trace["addresses"] != pcs or n != len(cycles) or n != len(pcs) or
                 any(b <= a for a, b in zip(cycles, cycles[1:])) or row["status"] != "condition_met" or row["pc"] != pcs[-1]):
             raise ValueError(f"incomplete selected sequence: {row['status']}, reached {n} of {len(pcs)}")
-        return cycles, row["cpu"]["d"][1], int(row["memory"]["bytes"], 16) if inspect else None
+        fields = row.get("memory_ranges") or ([row["memory"]] if spans else [])
+        if len(fields) != len(spans):
+            raise ValueError("missing startup service observations")
+        for field, span in zip(fields, spans):
+            address, size = (int(part, 0) for part in span.split(":"))
+            if field["address"] != address or len(field["bytes"]) != size * 2:
+                raise ValueError("service field identity changed")
+        return cycles, row["cpu"]["d"][1], [int(field["bytes"], 16) for field in fields]
     first, _, _ = observe(head)
-    second, _, handle = observe(tail, f"{layout['menu_last_handle']}:4")
+    second, _, (handle,) = observe(tail, f"{layout['menu_last_handle']}:4")
     if handle & 1 or not (SYS_ZONE <= handle < SYS_LIMIT or APP_ZONE <= handle < TOP):
         raise ValueError("GetMenu did not publish a resident handle")
-    third, word, error = observe(end, "0xa60:2")
-    if error or first[-1] != second[0] or second[-1] != third[0] or not 0xa000 <= word <= 0xafff:
+    third, word, (error, count) = observe(end, "0xa60:2", f"{layout['menu_count']}:2")
+    if error or count != 5 or first[-1] != second[0] or second[-1] != third[0] or not 0xa000 <= word <= 0xafff:
         raise ValueError("startup windows disagree or the following trap is invalid")
-    return dict(checkpoints=head + tail + end, cycles=[first, second, third], detach_reserr=error,
+    return dict(checkpoints=head + tail + end, cycles=[first, second, third], res_err=error, inserted_menus=count,
                 following_trap=f"{word:04X}", stop="condition_met")
 
 
