@@ -71,6 +71,10 @@ GET_MENU_CASES = {"menu-app": None, "menu-system": None, "menu-absent": None,
                   "menu-unsupported-message": "GETMENU_DRAW"}
 for case in GET_MENU_CASES:
     CASES[case] = ("launch", case in ("menu-app", "menu-system", "menu-absent"), case)
+DETACH_CASES = ("menu-detach-app", "menu-detach-system")
+for case in DETACH_CASES:
+    GET_MENU_CASES[case] = "MENU_DETACH"
+    CASES[case] = ("launch", True, case)
 ICON = bytes(0xc0 + i for i in range(8))
 FONT = bytes(0x30 + i for i in range(24))      # an authored stand-in payload for the system font resource
 APPFONT = bytes(0x70 + i for i in range(24))   # the application's own 'FONT' 12 in the chain case: different bytes
@@ -277,7 +281,7 @@ def case_forks(tools, tmp):
         groups = [(b"FONT", [(12, 0, width_font(4, 7))])]
         if name != "menu-absent":
             groups.append((b"MENU", [(37, 0, menu_fixture(52))]))
-        menu = {"menu-app": menu_fixture(53), "menu-truncated": menu_fixture(53)[:-1],
+        menu = {"menu-app": menu_fixture(53), "menu-detach-app": menu_fixture(53), "menu-truncated": menu_fixture(53)[:-1],
                 "menu-custom": menu_fixture(53, 1)}.get(name)
         forks[name] = (*multi_fork(app, seg2, menu=menu), resource_map(groups))
     return forks
@@ -956,7 +960,8 @@ def check_get_menu(name, ranges, code1, layout):
         if after != sp or handle or error != struct.pack(">h", -192) or any(log[16:]):
             raise ValueError("missing MENU did not return NIL and resNotFound")
         return
-    want = bytearray(menu_fixture(53 if name == "menu-app" else 52))
+    original = menu_fixture(53 if name in ("menu-app", "menu-detach-app") else 52)
+    want = bytearray(original)
     struct.pack_into(">HHI", want, 2, 63, 32, layout["menu_proc_handle"])
     if (not handle or handle & 1 or block != handle + 4 or sp != after or routine != layout["standard_menu_pc"]
             or error != bytes(2) or log[32:64] != want):
@@ -964,8 +969,13 @@ def check_get_menu(name, ranges, code1, layout):
     if name == "menu-unsupported-message":
         if callback_sp or resident or any(log[64:]):
             raise ValueError("unsupported menu operation returned")
-    elif callback_sp != sp or handle != resident or log[64:] != want:
+    elif callback_sp != sp or handle != resident or log[64:96] != want:
         raise ValueError(f"{name}: size callback or GetResource identity failed")
+    if name in DETACH_CASES:
+        first, again, new, final_sp, old_data = struct.unpack_from(">hhIII", log, 96)
+        if ((first, again) != (0, -192) or not new or new == handle or new & 1 or final_sp != sp or
+                old_data != block or log[112:144] != want or log[144:176] != original):
+            raise ValueError(f"{name}: detach, old handle or reload differed")
 
 
 def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
@@ -983,7 +993,8 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
         opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
         if not pc:
             slot = multi_layout(code1, None)["sp"] - 4
-            opts += ["--inspect", "0x9700:96", "--inspect", "0xa1c:4", "--inspect", "0xa60:2", "--inspect", f"{slot}:4"]
+            count = 176 if name in DETACH_CASES else 96
+            opts += ["--inspect", f"0x9700:{count}", "--inspect", "0xa1c:4", "--inspect", "0xa60:2", "--inspect", f"{slot}:4"]
     elif name in MENU_CASES:
         opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
         if not pc:
@@ -1073,10 +1084,10 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
 
 
 def sequence(exe, runtime, disk, layout):
-    """Observe two overlapping windows of at most 32 linked ROM addresses.
+    """Observe overlapping windows of at most 32 linked ROM addresses.
 
     Require the complete sequence. Matching partial runs cannot prove that the Finder
-    returned a menu. Check our own handle cell and the decoded trap in the gateway.
+    returned a menu and detached it. Check our handle cell, ResErr and the next decoded trap.
     """
     head = ["sys_error_pc", "sys_error_return_pc", "line_a_pc", "open_pc", "close_pc", "new_handle_sys_clear_pc",
             "init_appl_zone_pc", "rdrvr_install_pc", "release_resource_pc", "get_resource_pc", "detach_resource_pc",
@@ -1089,18 +1100,21 @@ def sequence(exe, runtime, disk, layout):
             "te_init_pc", "get_cursor_pc", "set_cursor_pc", "show_cursor_pc", "get_next_event_pc",
             "get_wmgr_port_pc", "open_port_pc", "new_rgn_pc", "rect_rgn_pc", "text_font_pc",
             "char_width_pc", "char_width_return_pc", "line_a_pc", "te_new_pc", "te_new_return_pc",
-            "line_a_pc", "init_menus_pc", "init_menus_return_pc", "line_a_pc", "get_menu_pc", "get_menu_return_pc",
-            "line_a_pc", "selector_pc"]
+            "line_a_pc", "init_menus_pc", "init_menus_return_pc", "line_a_pc", "get_menu_pc", "get_menu_return_pc"]
+    end = ["get_menu_return_pc", "line_a_pc", "detach_resource_pc", "detach_resource_return_pc",
+           "line_a_pc", "selector_pc"]
     layout = dict(layout, selector_pc=ir.service_checkpoint(runtime, layout))
 
-    def observe(names):
+    def observe(names, inspect=None):
         pcs = [layout[n] for n in names]
+        if len(pcs) > 32:
+            raise ValueError("checkpoint window exceeds observer capacity")
         if sha(disk) != boot.SELECTED:
             raise ValueError("unexpected System Disk")
-        inspect = ["--inspect", f"{layout['menu_last_handle']}:4"] if names is tail else []
+        options = ["--inspect", inspect] if inspect else []
         try:
             row = boot.guest(exe, "mac128k", ["--rom", runtime, "--floppy", disk, "--mac-cpu-state", "1",
-                             "--until-pc-sequence", ":".join(map(str, pcs)), *inspect], 2300000000)
+                             "--until-pc-sequence", ":".join(map(str, pcs)), *options], 2300000000)
         finally:
             if sha(disk) != boot.SELECTED:
                 raise ValueError("System Disk changed during observation")
@@ -1109,16 +1123,16 @@ def sequence(exe, runtime, disk, layout):
         if (trace["addresses"] != pcs or n != len(cycles) or n != len(pcs) or
                 any(b <= a for a, b in zip(cycles, cycles[1:])) or row["status"] != "condition_met" or row["pc"] != pcs[-1]):
             raise ValueError(f"incomplete selected sequence: {row['status']}, reached {n} of {len(pcs)}")
-        if inspect:
-            handle = int(row["memory"]["bytes"], 16)
-            if handle & 1 or not (SYS_ZONE <= handle < SYS_LIMIT or APP_ZONE <= handle < TOP):
-                raise ValueError("GetMenu did not publish a resident handle")
-        return cycles, row["cpu"]["d"][1]
-    first, _ = observe(head)
-    second, word = observe(tail)
-    if first[-1] != second[0] or not 0xa000 <= word <= 0xafff:
+        return cycles, row["cpu"]["d"][1], int(row["memory"]["bytes"], 16) if inspect else None
+    first, _, _ = observe(head)
+    second, _, handle = observe(tail, f"{layout['menu_last_handle']}:4")
+    if handle & 1 or not (SYS_ZONE <= handle < SYS_LIMIT or APP_ZONE <= handle < TOP):
+        raise ValueError("GetMenu did not publish a resident handle")
+    third, word, error = observe(end, "0xa60:2")
+    if error or first[-1] != second[0] or second[-1] != third[0] or not 0xa000 <= word <= 0xafff:
         raise ValueError("startup windows disagree or the following trap is invalid")
-    return dict(checkpoints=head + tail, cycles=[first, second], following_trap=f"{word:04X}", stop="condition_met")
+    return dict(checkpoints=head + tail + end, cycles=[first, second, third], detach_reserr=error,
+                following_trap=f"{word:04X}", stop="condition_met")
 
 
 def run(args):

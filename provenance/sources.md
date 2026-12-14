@@ -5468,3 +5468,8 @@ describe application allocation, an initially empty menu list and bar drawing.
 
 The [published resource format and procedure contract](records/SRC-0661-startup-get-menu.md)
 cover standard menu items, their resident record and the size message.
+
+## SRC-0662 - Detachment after application launch
+
+The [published resource ownership rules](records/SRC-0662-startup-application-detach.md)
+cover detaching while preserving the old block and reloading under a new handle.

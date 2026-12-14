@@ -578,8 +578,8 @@ static int resource_context(uint32_t frame, uint32_t frame_bytes)
 
 /* The same context once an application is running (SPEC-0172 Q3): the application's resident map is on top of the
  * System map and CurMap names the application's file. InitFonts accepts it only through the application map's absence
- * check below; GetResource accepts it and searches the application's map first (SPEC-0177); Release and Detach still
- * require the plain context. */
+ * check below. GetResource and DetachResource search the application map first
+ * (SPEC-0177 and SPEC-0197). Release still requires the plain context. */
 #define LAUNCH_REFERENCE 62u    /* the third file-control-block position: 2 (System), 32 (data fork), 62 (this file) */
 static int resource_chain_context(uint32_t frame, uint32_t frame_bytes)
 {
@@ -733,36 +733,44 @@ static int release_visit(void *context, uint32_t record)
     return 1;
 }
 
+/* Match the live handle in this map. The cached map supplies only the
+ * reference offsets. A bad map must never fall through to a different one. */
+static cs_get_outcome find_owner(release_search *search, uint32_t frame, int application)
+{
+    const cs_startup_get_work *work = application ? &finder.work : &get_state;
+    if (!application && (!get_ready || !work->ready)) return CS_GET_ABSENT;
+    uint32_t map = application ? cs_mac_launch_map - CS_STARTUP_GET_MASTER_BYTES : cs_mac_system_map_handle;
+    uint32_t data = map + CS_STARTUP_GET_MASTER_BYTES;
+    if (!work->ready || work->map_length < 30u || work->map_length > CS_STARTUP_HEAP_END ||
+        data + work->map_length > heap.system_next ||
+        (application && (uint32_t)(uintptr_t)work->map != data) ||
+        (guest_long(GUEST(map)) & 0x00ffffffu) != data ||
+        overlaps(frame, frame + RELEASE_FRAME_BYTES, map, data + work->map_length))
+        return CS_GET_STOP;
+    search->map = map;
+    return search->handle ? cs_startup_get_find_record(work, release_visit, search) : CS_GET_ABSENT;
+}
+
 static uint32_t release_or_detach(uint32_t stack, int detach)
 {
     uint32_t frame = file_parameter(stack, RELEASE_FRAME_BYTES, 0, 0);
-    if (!resource_context(frame, RELEASE_FRAME_BYTES)) return 0;
+    const int chain = !resource_context(frame, RELEASE_FRAME_BYTES);
+    if (chain && (!detach || !resource_chain_context(frame, RELEASE_FRAME_BYTES))) return 0;
     const volatile uint8_t *args = GUEST(frame);
     uint32_t pc = guest_long(args), handle = guest_long(args + 4);
     if (!caller_pc_ok(pc)) return 0;
-    cs_startup_get_work *work = &get_state;
-    if (!get_ready || !work->ready) {
-        /* No GetResource has run, so no resource handle exists. */
-        cs_mac_resource_error = (uint16_t)CS_STARTUP_GET_NOT_FOUND;
-        return 1;
-    }
-    uint32_t system = cs_mac_system_map_handle, map_bytes = work->map_length;
-    uint32_t map_end = system + CS_STARTUP_GET_MASTER_BYTES + map_bytes;
-    if (map_bytes > CS_STARTUP_HEAP_END || map_end > heap.system_next ||
-        (guest_long(GUEST(system)) & 0x00ffffffu) != system + CS_STARTUP_GET_MASTER_BYTES ||
-        overlaps(frame, frame + RELEASE_FRAME_BYTES, system, map_end))
-        return 0;
-    release_search search = {handle, system, 0};
-    cs_get_outcome found = handle ? cs_startup_get_find_record(work, release_visit, &search) : CS_GET_ABSENT;
+    release_search search = {handle, 0, 0};
+    cs_get_outcome found = find_owner(&search, frame, chain);
+    if (chain && found == CS_GET_ABSENT) found = find_owner(&search, frame, 0);
     if (found == CS_GET_STOP) return 0;
     if (found == CS_GET_ABSENT) {
         cs_mac_resource_error = (uint16_t)CS_STARTUP_GET_NOT_FOUND;
         return 1;
     }
+    if (!cs_startup_get_handle_inside(&heap, handle)) return 0;
     uint32_t master = guest_long(GUEST(handle));
-    uint32_t clear = detach ? system + CS_STARTUP_GET_MASTER_BYTES + search.record + 8u : handle;
-    if (!cs_startup_get_handle_inside(&heap, handle) ||
-        (master != 0 && (master & 0x00ffffffu) != handle + CS_STARTUP_GET_MASTER_BYTES) ||
+    uint32_t clear = detach ? search.map + CS_STARTUP_GET_MASTER_BYTES + search.record + 8u : handle;
+    if ((master != 0 && (master & 0x00ffffffu) != handle + CS_STARTUP_GET_MASTER_BYTES) ||
         overlaps(clear, clear + CS_STARTUP_GET_MASTER_BYTES, frame, frame + RELEASE_FRAME_BYTES) ||
         (pc < 0x400000 && overlaps(clear, clear + CS_STARTUP_GET_MASTER_BYTES, pc & 0x1ffffu, (pc & 0x1ffffu) + 2u)))
         return 0;

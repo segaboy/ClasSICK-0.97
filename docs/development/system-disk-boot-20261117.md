@@ -9,6 +9,10 @@ ROM coverage and other-disk results must not be inferred from those probes.
 
 ## December 14 Windows qualification
 
+The [application detach trials](system-disk-application-detach-20261214.md)
+reached InsertMenu on the Mac with ResErr zero. The installed 286 still
+refused Launch. Neither completed startup.
+
 After [GetMenu](system-disk-get-menu-20261214.md), the Mac requested
 DetachResource with an application map open. The 286 refused Launch.
 

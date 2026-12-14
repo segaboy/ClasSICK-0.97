@@ -783,6 +783,29 @@
     move.w #37,-(%sp)
     .word 0xa9a0             /* the resource map must own the returned handle */
     move.l (%sp)+,0x971c
+#ifdef MENU_DETACH
+    move.l 0x9708,-(%sp)
+    .word 0xa992
+    move.w 0xa60,0x9760
+    move.l 0x9708,-(%sp)
+    .word 0xa992
+    move.w 0xa60,0x9762
+    clr.l -(%sp)
+    move.l #0x4d454e55,-(%sp)
+    move.w #37,-(%sp)
+    .word 0xa9a0
+    move.l (%sp)+,0x9764
+    move.l %sp,0x9768
+    movea.l 0x9708,%a0
+    move.l (%a0),0x976c
+    movea.l (%a0),%a0
+    movea.l #0x9770,%a1
+    copy_bytes 32
+    movea.l 0x9764,%a0
+    movea.l (%a0),%a0
+    movea.l #0x9790,%a1
+    copy_bytes 32
+#endif
 2:  move.b #0xac,0x91f0
 3:  bra.s 3b
     .long 0x454e4447
