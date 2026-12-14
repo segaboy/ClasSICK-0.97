@@ -68,6 +68,7 @@ extern void cs_mac_launch_exit(void);
 extern void cs_mac_load_seg(void);
 extern void cs_mac_init_graf(void);
 extern void cs_mac_init_windows(void);
+extern void cs_mac_init_menus(void);
 extern void cs_mac_info_scrap(void);
 extern void cs_mac_zero_scrap(void);
 extern void cs_mac_more_masters(void);
@@ -134,6 +135,7 @@ extern volatile int16_t cs_mac_cursor_level;
 extern volatile uint32_t cs_mac_top_map, cs_mac_system_map_handle;
 extern volatile uint16_t cs_mac_system_ref, cs_mac_current_ref, cs_mac_resource_load, cs_mac_resource_error;
 extern volatile uint32_t cs_mac_te_scrap_length, cs_mac_te_scrap_handle;
+extern volatile uint32_t cs_mac_menu_list;
 extern volatile uint8_t cs_mac_current_cursor[68];
 extern const uint8_t cs_mac_system_filename[20];
 
@@ -154,6 +156,7 @@ uint32_t cs_mac_trap_target(uint32_t word)
     int load_seg = word == 0xa9f0u;
     int init_graf = word == 0xa86eu;
     int init_windows = word == 0xa912u;
+    int init_menus = word == 0xa930u;
     int more_masters = word == 0xa036u;
     int set_appl_limit = word == 0xa02du;
     int dispos_handle = word == 0xa023u;
@@ -179,7 +182,7 @@ uint32_t cs_mac_trap_target(uint32_t word)
     int text_size = word == 0xa88au;
     int char_width = word == 0xa88du;
     int toolbox = init_resources || get_resource || release_resource || detach_resource || init_fonts || sys_error ||
-        launch || load_seg || init_graf || init_windows || info_scrap || zero_scrap || te_init || te_new ||
+        launch || load_seg || init_graf || init_windows || init_menus || info_scrap || zero_scrap || te_init || te_new ||
         init_dialogs || init_all_packs || get_cursor || set_cursor || event || get_wmgr_port || open_port ||
         set_port || get_port || new_rgn || rect_rgn || set_rect_rgn || text_font || text_face || text_mode ||
         text_size || char_width;
@@ -206,6 +209,8 @@ uint32_t cs_mac_trap_target(uint32_t word)
         return init_graf ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_init_windows)
         return init_windows ? target : 0;
+    if (target == (uint32_t)(uintptr_t)cs_mac_init_menus)
+        return init_menus ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_info_scrap)
         return info_scrap ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_zero_scrap)
@@ -764,6 +769,7 @@ uint32_t cs_mac_release_resource_request(uint32_t stack) { return release_or_det
 uint32_t cs_mac_detach_resource_request(uint32_t stack) { return release_or_detach(stack, 1); }
 
 /* InitFonts ($A8FE): PROCEDURE InitFonts. Frame at the original SP: the return PC. */
+static uint8_t application_fonts_ready;
 uint32_t cs_mac_init_fonts_request(uint32_t stack)
 {
     uint32_t frame = file_parameter(stack, CS_STARTUP_INIT_FONTS_FRAME_BYTES, 0, 0);
@@ -773,8 +779,10 @@ uint32_t cs_mac_init_fonts_request(uint32_t stack)
         return 0;
     uint32_t pc = guest_long(GUEST(frame));
     if (!caller_pc_ok(pc)) return 0;
-    return load_resource(frame, CS_STARTUP_INIT_FONTS_FRAME_BYTES, pc, CS_STARTUP_FONT_TYPE,
-                         CS_STARTUP_SYSTEM_FONT_ID, 0, 0);
+    if (!load_resource(frame, CS_STARTUP_INIT_FONTS_FRAME_BYTES, pc, CS_STARTUP_FONT_TYPE,
+                       CS_STARTUP_SYSTEM_FONT_ID, 0, 0)) return 0;
+    if (launched) application_fonts_ready = 1;
+    return 1;
 }
 
 /* SysError ($A9C9): the code is in D0.W (the upper word is ignored). The startup profile accepts only the
@@ -1124,6 +1132,44 @@ static uint32_t port_cell(void)
     if ((qd & 1u) || qd < 0x828u + 130u || qd + 4u > CS_STARTUP_HEAP_END ||
         guest_long(GUEST(qd + (uint32_t)QD_SCREEN_BITS)) != guest_long(GUEST(LOW_SCRN_BASE))) return 0;
     return qd;
+}
+
+/* InitMenus (SPEC-0195). Keep the empty list private to the Menu Manager.
+ * The bar uses the same monochrome drawing rules as InitWindows. */
+#define EMPTY_MENU_BYTES 12u
+static uint8_t menus_ready;
+uint32_t cs_mac_init_menus_request(uint32_t stack)
+{
+    uint32_t frame = file_parameter(stack, 4u, 0, 0);
+    if (!frame || !windows_ready || !application_fonts_ready || menus_ready || !port_cell()) return 0;
+    uint32_t pc = guest_long(GUEST(frame));
+    uint32_t screen = guest_long(GUEST(LOW_SCRN_BASE));
+    uint32_t bar_end = screen + CS_WM_MENU_BAR_HEIGHT * CS_WM_SCREEN_ROW_BYTES;
+    uint32_t list = (uint32_t)(uintptr_t)&cs_mac_menu_list;
+    if (!caller_pc_ok(pc) || screen != CS_STARTUP_HEAP_END || screen != windows_in.screen_base ||
+        overlaps(frame, frame + 4u, screen, bar_end) || overlaps(frame, frame + 4u, list, list + 4u))
+        return 0;
+
+    cs_startup_heap next = heap;
+    cs_mm_reply reply;
+    if (!cs_startup_new_handle(&next, CS_STARTUP_APP_ZONE, cs_mac_application_limit,
+                               0xa122u, EMPTY_MENU_BYTES, &reply) || reply.code != CS_MM_NO_ERROR) return 0;
+    const uint32_t handle = reply.value;
+    if (overlaps(handle, next.application_next, frame, frame + 4u)) return 0;
+    if (pc < 0x400000u) {
+        const uint32_t caller = pc & 0x1ffffu;
+        if (overlaps(caller, caller + 2u, handle, next.application_next) ||
+            overlaps(caller, caller + 2u, screen, bar_end) || overlaps(caller, caller + 2u, list, list + 4u))
+            return 0;
+    }
+    const uint32_t data = handle + CS_STARTUP_HANDLE_MASTER_BYTES;
+    for (unsigned i = 0; i < EMPTY_MENU_BYTES; ++i) GUEST(data)[i] = 0;
+    put_guest_long(GUEST(handle), data);
+    cs_window_empty_bar((uint8_t *)(uintptr_t)screen);
+    heap = next;
+    cs_mac_menu_list = handle;
+    menus_ready = 1;
+    return 1;
 }
 
 uint32_t cs_mac_open_port_request(uint32_t stack)
@@ -1514,6 +1560,7 @@ int cs_mac_load_startup_disk(void)
         cs_trap_set(&phase.traps,0x1f0,(uint32_t)(uintptr_t)cs_mac_load_seg)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x6e,(uint32_t)(uintptr_t)cs_mac_init_graf)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x112,(uint32_t)(uintptr_t)cs_mac_init_windows)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x130,(uint32_t)(uintptr_t)cs_mac_init_menus)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1f9,(uint32_t)(uintptr_t)cs_mac_info_scrap)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1fc,(uint32_t)(uintptr_t)cs_mac_zero_scrap)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1cc,(uint32_t)(uintptr_t)cs_mac_te_init)==CS_TRAP_OK &&

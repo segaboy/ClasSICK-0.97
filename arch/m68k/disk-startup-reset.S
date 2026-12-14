@@ -23,6 +23,8 @@
     .global cs_mac_resource_load,cs_mac_resource_error,cs_mac_system_filename
     .set cs_mac_resource_load,0xa5e
     .set cs_mac_resource_error,0xa60
+    .global cs_mac_menu_list
+    .set cs_mac_menu_list,0xa1c
     .global cs_mac_te_scrap_length,cs_mac_te_scrap_handle,cs_mac_current_cursor
     .set cs_mac_te_scrap_length,0xab0
     .set cs_mac_te_scrap_handle,0xab4

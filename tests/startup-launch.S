@@ -681,6 +681,60 @@
 3:  bra.s 3b
     .long 0x454e4445
 
+    /* SPEC-0195. Mark the whole bar, plus a separate byte below its lower
+       edge. Only the former may be repainted. Poison the next free block. */
+    .section .app13,"ax"
+    pea -4(%a5)
+    .word 0xa86e                /* InitGraf */
+#ifndef MENU_NOFONTS
+    .word 0xa8fe                /* InitFonts */
+#endif
+#ifndef MENU_NOWM
+    .word 0xa912                /* InitWindows */
+#endif
+    moveq #2,%d0
+    .word 0xa11e                /* NewPtr */
+    addq.l #2,%a0
+    move.l %a0,0x9704
+    moveq #3,%d0
+1:  move.l #0xa56af00d,(%a0)+
+    dbra %d0,1b
+#ifdef MENU_FULL
+    subq.l #2,%a0
+    move.l %a0,0x130
+#endif
+    move.l #0x7db61c66,0xa1c
+    movea.l 0x824,%a0
+    move.w #319,%d0
+1:  move.l #0xff00ff00,(%a0)+
+    dbra %d0,1b
+    move.b #0x3c,(%a0)
+    move.l %sp,0x9700
+    move.l 0x118,0x9708
+#ifdef MENU_SYSTEM
+    move.l #0x4000,0x118
+#endif
+    movea.l (%a5),%a0
+    move.l (%a0),0x970c
+    registers
+    movem.l %d0-%d7/%a0-%a4/%a6,0x9720
+    .word 0xa930                /* InitMenus */
+    movem.l %d0-%d7/%a0-%a4/%a6,0x9760
+    move.l %sp,0x9710
+    move.l 0x118,0x9714
+    movea.l (%a5),%a0
+    move.l (%a0),0x9718
+#ifdef MENU_TWICE
+    .word 0xa930
+#endif
+    move.l 0x9708,0x118
+    moveq #2,%d0
+    .word 0xa11e                /* NewPtr after the menu list */
+    move.l %a0,0x971c
+    move.b #0xac,0x91f0
+3:  bra.s 3b
+    .long 0x454e4446
+
     .section .seg2,"ax"
     move.w %sr,0x92a0
     movem.l %d0-%d7/%a0-%a4/%a6,0x9200

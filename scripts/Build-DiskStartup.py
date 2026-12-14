@@ -295,7 +295,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             service_pcs["load_seg_pc"] = symbols["cs_mac_load_seg"]
             for name in ("te_init", "get_cursor", "set_cursor", "get_next_event", "get_wmgr_port",
                          "open_port", "new_rgn", "rect_rgn", "text_font", "char_width", "char_width_return",
-                         "te_new", "te_new_return"):
+                         "te_new", "te_new_return", "init_menus", "init_menus_return"):
                 service_pcs[name + "_pc"] = symbols["cs_mac_" + name]
             service_pcs["get_resource_publish_pc"] = symbols["cs_mac_get_resource_publish"]
             service_pcs["init_fonts_pc"] = symbols["cs_mac_init_fonts"]

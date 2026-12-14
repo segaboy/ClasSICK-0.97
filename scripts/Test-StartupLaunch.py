@@ -62,6 +62,10 @@ TE_CASES = {"te-distinct": None, "te-shared": "TE_SAME", "te-odd": "TE_ODD",
             "te-full": "TE_FULL", "te-bad-font": None, "te-absent": None}
 for case in TE_CASES:
     CASES[case] = ("launch", case in ("te-distinct", "te-shared"), case)
+MENU_CASES = {"menus-empty": None, "menus-system": "MENU_SYSTEM", "menus-no-fonts": "MENU_NOFONTS",
+              "menus-no-windows": "MENU_NOWM", "menus-full": "MENU_FULL", "menus-twice": "MENU_TWICE"}
+for case in MENU_CASES:
+    CASES[case] = ("launch", case in ("menus-empty", "menus-system"), case)
 ICON = bytes(0xc0 + i for i in range(8))
 FONT = bytes(0x30 + i for i in range(24))      # an authored stand-in payload for the system font resource
 APPFONT = bytes(0x70 + i for i in range(24))   # the application's own 'FONT' 12 in the chain case: different bytes
@@ -273,6 +277,9 @@ def case_forks(tools, tmp):
             data = data[:18]
         ident = 397 if name == "te-absent" else 396
         forks[name] = (*multi_fork(app, seg2), resource_map([(b"FONT", [(ident, 0, bytes(data))])]))
+    for name, variant in MENU_CASES.items():
+        app = section_bytes(tools, tmp, ".app13", b"ENDF", variant)
+        forks[name] = (*multi_fork(app, seg2), system_fork(True))
     return forks
 
 
@@ -913,6 +920,28 @@ def check_te_new(name, ranges, code1):
         raise ValueError(f"{name}: wrong empty edit record")
 
 
+def check_menus(name, ranges, code1):
+    trace, log, cell, blocks, screen = ranges
+    sp, first, zone, port, after, current, now, following = struct.unpack_from(">8I", log)
+    layout = multi_layout(code1, None)
+    offset = first - layout["block2"]
+    if (sp != layout["sp"] or zone != APP_ZONE or trace[1] or offset < 2 or offset + 16 > len(blocks)
+            or screen[1280] != 0x3c or trace[0] != (0xac if CASES[name][1] else 0x5a)):
+        raise ValueError(f"{name}: wrong input, guard or overwritten desktop byte")
+    block = blocks[offset:offset+16]
+    if name in ("menus-full", "menus-no-fonts", "menus-no-windows"):
+        if (cell != bytes.fromhex("7db61c66") or block != bytes.fromhex("a56af00d") * 4 or
+                screen[:1280] != b"\xff\0" * 640 or any(log[16:32])):
+            raise ValueError(f"{name}: refusal changed list, heap, screen or transcript")
+        return
+    expected_zone = SYS_ZONE if name == "menus-system" else APP_ZONE
+    expected_next = 0 if name == "menus-twice" else first + 16
+    if (after != sp or current != expected_zone or now != port or following != expected_next or
+            log[32:88] != log[96:152] or not any(log[32:88]) or cell != struct.pack(">I", first) or
+            block != struct.pack(">I", first + 4) + bytes(12) or screen[:1280] != wm_screen()[:1280]):
+        raise ValueError(f"{name}: wrong menu handle, record, bar or preserved state")
+
+
 def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     pc = machine == "pc286"
     _, runs, kind = CASES[name]
@@ -924,7 +953,13 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     mac_runs = runs and not pc
     opts += ["--until", f"{base + GUARD}:1:172"] if mac_runs else (
         ["--until-post", "0xd2"] if pc else ["--until-pc", str(layout["startup_stop_pc"])])
-    if name in TE_CASES:
+    if name in MENU_CASES:
+        opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
+        if not pc:
+            start = multi_layout(code1, None)["block2"]
+            opts += ["--inspect", "0x9700:152", "--inspect", "0xa1c:4",
+                     "--inspect", f"{start}:256", *screen_inspect(0, 21)]
+    elif name in TE_CASES:
         opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
         if not pc:
             positions = multi_layout(code1, None)
@@ -970,7 +1005,9 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     seen = ranges[0]
     if row["status"] != "condition_met" or (not mac_runs and pc and row["post"] != 0xd2):
         raise ValueError(f"{machine}/{name}: wrong terminal ({row['status']})")
-    if name in TE_CASES and not pc:
+    if name in MENU_CASES and not pc:
+        check_menus(name, ranges, code1)
+    elif name in TE_CASES and not pc:
         check_te_new(name, ranges, code1)
     elif name in FONT_CASES and not pc:
         check_font(name, ranges, code1)
@@ -992,7 +1029,7 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
         check_graf(machine, name, seen, ranges[1], ranges[2], ranges[3], code1)
     elif multi and not pc:
         check_multi(machine, name, seen, ranges[1], ranges[2], code1, code2)
-    elif multi or graf or wm or mm or sc or ch or al or cu or qp or name in FONT_CASES or name in TE_CASES:
+    elif multi or graf or wm or mm or sc or ch or al or cu or qp or name in FONT_CASES or name in TE_CASES or name in MENU_CASES:
         if seen[0] != 0x5a or seen[1] or any(seen[2:]):
             raise ValueError(f"{machine}/{name}: a refused launch left a trace: {seen.hex()}")
     elif mac_runs:
@@ -1006,7 +1043,7 @@ def sequence(exe, runtime, disk, layout):
     """Observe two overlapping windows of at most 32 linked ROM addresses.
 
     Require the complete sequence. Matching partial runs cannot prove that the Finder
-    returned from TENew. Read only the decoded trap word in our own Line-A gateway.
+    returned from InitMenus. Read only the decoded trap word in our own Line-A gateway.
     """
     head = ["sys_error_pc", "sys_error_return_pc", "line_a_pc", "open_pc", "close_pc", "new_handle_sys_clear_pc",
             "init_appl_zone_pc", "rdrvr_install_pc", "release_resource_pc", "get_resource_pc", "detach_resource_pc",
@@ -1018,7 +1055,7 @@ def sequence(exe, runtime, disk, layout):
             "te_init_pc", "get_cursor_pc", "set_cursor_pc", "show_cursor_pc", "get_next_event_pc",
             "get_wmgr_port_pc", "open_port_pc", "new_rgn_pc", "rect_rgn_pc", "text_font_pc",
             "char_width_pc", "char_width_return_pc", "line_a_pc", "te_new_pc", "te_new_return_pc",
-            "line_a_pc", "selector_pc"]
+            "line_a_pc", "init_menus_pc", "init_menus_return_pc", "line_a_pc", "selector_pc"]
     layout = dict(layout, selector_pc=ir.service_checkpoint(runtime, layout))
 
     def observe(names):

@@ -96,6 +96,15 @@ int main(void)
     reset(ram);
     CHECK(cs_window_init(&in) == CS_WM_OK);
     CHECK(memcmp(ram, want, sizeof ram) == 0);
+    /* A bar redraw must repair even the corner pixels without repainting the desktop. */
+    memset(ram + SCREEN, 0x69, 20u * 64u);
+    ram[SCREEN + 20u * 64u] = want[SCREEN + 20u * 64u] = 0x3c;
+    ram[SCREEN + 342u * 64u - 1] = want[SCREEN + 342u * 64u - 1] = 0;
+    cs_window_empty_bar(ram + SCREEN);
+    CHECK(memcmp(ram, want, sizeof ram) == 0);
+    build_want();
+    ram[SCREEN + 20u * 64u] = want[SCREEN + 20u * 64u];
+    ram[SCREEN + 342u * 64u - 1] = want[SCREEN + 342u * 64u - 1];
     /* Hand-derived spot values: the offsets of the fields, so a layout slip in both builders would still show. */
     CHECK(ram[PORT + 7] == 64 && ram[PORT + 11] == 0 && ram[PORT + 14] == 0x02 && ram[PORT + 15] == 0x00);
     CHECK(ram[PORT + 20] == 0x01 && ram[PORT + 21] == 0x56);                      /* portRect.bottom = 342 */

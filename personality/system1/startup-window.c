@@ -39,6 +39,8 @@ static uint32_t block_end(const cs_window_in *in, unsigned i)
     return in->block[i] + (i ? CS_WM_HANDLE_BYTES : CS_WM_PORT_BYTES);
 }
 
+static void paint_rows(uint8_t *screen, unsigned rows);
+
 cs_window_status cs_window_init(const cs_window_in *in)
 {
     if (!in || !in->ram_bytes || !in->screen_base || (in->screen_base & 1u)) return CS_WM_ARGUMENT;
@@ -94,11 +96,20 @@ cs_window_status cs_window_init(const cs_window_in *in)
     for (unsigned i = 0; i < 8u; ++i) ram[CS_WM_DESK_PATTERN + i] = desk_rows[i];
     put32(ram + CS_WM_DESK_HOOK, 0);
     put16(ram + CS_WM_MBAR_HEIGHT_VAR, CS_WM_MENU_BAR_HEIGHT);
+    paint_rows(ram + in->screen_base, CS_WM_SCREEN_HEIGHT);
+    return CS_WM_OK;
+}
 
+void cs_window_empty_bar(uint8_t *screen)
+{
+    paint_rows(screen, CS_WM_MENU_BAR_HEIGHT);
+}
+
+static void paint_rows(uint8_t *screen, unsigned rows)
+{
     /* The desktop: a white menu bar with a black line along its bottom row, the pattern below it, and black rounded
      * corners. A set bit is black. */
-    uint8_t *screen = ram + in->screen_base;
-    for (unsigned y = 0; y < CS_WM_SCREEN_HEIGHT; ++y) {
+    for (unsigned y = 0; y < rows; ++y) {
         const uint8_t value = y < CS_WM_MENU_BAR_HEIGHT - 1u ? 0x00 : y == CS_WM_MENU_BAR_HEIGHT - 1u ? 0xff : desk_rows[y & 7u];
         uint8_t *row = screen + ((uint32_t)y << ROW_SHIFT);
         for (unsigned b = 0; b < CS_WM_SCREEN_ROW_BYTES; ++b) row[b] = value;
@@ -111,11 +122,10 @@ cs_window_status cs_window_init(const cs_window_in *in)
         for (unsigned dx = 0; dx < CS_WM_CORNER_RADIUS; ++dx) {
             if (square[2u * CS_WM_CORNER_RADIUS - 2u * dx - 1u] + square[2u * CS_WM_CORNER_RADIUS - 2u * dy - 1u] <=
                 4u * CS_WM_CORNER_RADIUS * CS_WM_CORNER_RADIUS) continue;
-            for (unsigned side = 0; side < 4u; ++side) {
+            for (unsigned side = 0; side < (rows == CS_WM_SCREEN_HEIGHT ? 4u : 2u); ++side) {
                 const unsigned x = (side & 1u) ? CS_WM_SCREEN_WIDTH - 1u - dx : dx;
                 const unsigned y = (side & 2u) ? CS_WM_SCREEN_HEIGHT - 1u - dy : dy;
                 screen[((uint32_t)y << ROW_SHIFT) + (x >> 3)] |= (uint8_t)(0x80u >> (x & 7u));
             }
         }
-    return CS_WM_OK;
 }

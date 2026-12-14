@@ -403,10 +403,12 @@ cs_mac_new_rgn:
     jsr \request
     tst.l %d0
     beq.s .L\name\()_refused
+    .if \bytes
     movea.l __mount_stack_top-6,%a0
     move.l (%a0),\bytes(%a0)
     adda.w #\bytes,%a0
     move.l %a0,__mount_stack_top-6
+    .endif
     movem.l __mount_stack_top-22,%d0-%d1/%a0-%a1/%a7
     move.w __mount_stack_top-2,%sr
     .global \name\()_return
@@ -425,6 +427,7 @@ cs_mac_new_rgn:
     procedure_arguments cs_mac_text_size, cs_mac_text_size_request, 2
     procedure_arguments cs_mac_char_width, cs_mac_char_width_request, 2
     procedure_arguments cs_mac_te_new, cs_mac_te_new_request, 8
+    procedure_arguments cs_mac_init_menus, cs_mac_init_menus_request, 0
 
     /* InitDialogs (SPEC-0183): PROCEDURE InitDialogs(resumeProc: ProcPtr). Stack at entry: return PC, then the resume
        procedure. Same private stack and interrupt mask as GetResource; the C request stores ResumeProc, or refuses and

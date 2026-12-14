@@ -45,4 +45,7 @@ typedef enum {
  * nothing is written. The current port, the Window Manager's other globals, the cursor and the menu bar's contents
  * are not touched. */
 cs_window_status cs_window_init(const cs_window_in *in);
+
+/* SPEC-0195. The caller supplies the validated first 20 rows of the screen. */
+void cs_window_empty_bar(uint8_t *screen);
 #endif

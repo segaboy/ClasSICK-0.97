@@ -5458,3 +5458,8 @@ specify the thirteen-word font header, the image, the location and offset/width 
 
 The [published TENew interface and edit record](records/SRC-0659-startup-te-new.md)
 describe the rectangles, port, text handle and initial monostyled state.
+
+## SRC-0660 - Menu Manager initialization
+
+The [published InitMenus interface and MenuList global](records/SRC-0660-startup-init-menus.md)
+describe application allocation, an initially empty menu list and bar drawing.

@@ -9,6 +9,10 @@ ROM coverage and other-disk results must not be inferred from those probes.
 
 ## December 14 Windows qualification
 
+After [InitMenus](system-disk-init-menus-20261214.md), the Mac requested
+menu 1. The guest display at the stop matched the original empty desktop
+and bar. The installed 286 still refused Launch. Neither completed boot.
+
 After [TENew](system-disk-te-new-20261214.md), the Mac reached InitMenus
 three times. The installed 286 still refused Launch. Neither completed boot.
 
