@@ -81,6 +81,14 @@ static void sink(uint32_t base,uint32_t offset,const uint8_t *bytes,unsigned cou
     REQUIRE(base==0x1234u);++deliveries;if(count>largest)largest=count;
     memcpy(seen+offset,bytes,count);
 }
+/* ReleaseResource's visitor: records the offsets it sees; stops when asked to. */
+static uint32_t *walk_log;static unsigned walk_count,walk_stop_at;
+static int find_visit(void *context,uint32_t record)
+{
+    (void)context;
+    if(walk_log && walk_count<8u)walk_log[walk_count]=record;
+    return walk_count++==walk_stop_at;
+}
 static void mutate_and_expect_stop_named(void (*edit)(void),const char *name)
 {
     fixture f;cs_get_plan plan;
@@ -181,6 +189,50 @@ int main(void)
     REQUIRE(cs_startup_get_extent(0)==6u && cs_startup_get_extent(1)==6u && cs_startup_get_extent(3)==8u);
     REQUIRE(cs_startup_get_extent(700)==704u);
     REQUIRE(cs_startup_get_zone(0x40,0x10000u)==CS_STARTUP_SYS_ZONE && cs_startup_get_zone(0,0x10000u)==0x10000u);
+    /* ReleaseResource's walk (SPEC-0164): every reference record in file order, then a stop, then the refusals. */
+    {
+        uint32_t visited[8];unsigned seen_count=0;
+        setup(&f);REQUIRE(cs_startup_get_find_record(&f.work,find_visit,&seen_count)==CS_GET_STOP);   /* nothing cached yet */
+        REQUIRE(locate(&f,OWN1,-7,&plan)==CS_GET_FOUND);
+        walk_log=visited;walk_count=0;walk_stop_at=99u;
+        REQUIRE(cs_startup_get_find_record(&f.work,find_visit,0)==CS_GET_ABSENT && walk_count==3u);
+        REQUIRE(visited[0]==28u+18u && visited[1]==28u+30u && visited[2]==28u+42u);
+        walk_count=0;walk_stop_at=1u;                          /* the second visit stops the walk */
+        REQUIRE(cs_startup_get_find_record(&f.work,find_visit,0)==CS_GET_FOUND && walk_count==2u);
+        walk_count=0;walk_stop_at=0u;
+        REQUIRE(cs_startup_get_find_record(&f.work,find_visit,0)==CS_GET_FOUND && walk_count==1u);
+        REQUIRE(cs_startup_get_find_record(0,find_visit,0)==CS_GET_STOP && cs_startup_get_find_record(&f.work,0,0)==CS_GET_STOP);
+        {cs_startup_get_work idle;cs_startup_get_reset(&idle);walk_count=0;
+         REQUIRE(cs_startup_get_find_record(&idle,find_visit,0)==CS_GET_STOP && walk_count==0u);}
+        /* Damaged cached lists are refused without a visit; each cached copy is damaged after a good load. */
+        {
+            uint8_t good[sizeof f.map];memcpy(good,f.map,sizeof good);     /* the cache is f.map itself */
+            for(unsigned damage=0;damage<4u;++damage){
+                walk_count=0;walk_stop_at=99u;
+                if(damage==0)put16(f.map+24,26);                /* type list before its own count */
+                if(damage==1)put16(f.map+28,200);               /* more types than the list holds */
+                if(damage==2)put16(f.map+36,200);               /* reference list past the lists */
+                if(damage==3)put16(f.map+34,40);                /* more references than fit */
+                REQUIRE(cs_startup_get_find_record(&f.work,find_visit,0)==CS_GET_STOP);
+                REQUIRE(damage>=2u || walk_count==0u);
+                memcpy(f.map,good,sizeof good);
+            }
+            REQUIRE(cs_startup_get_find_record(&f.work,find_visit,0)==CS_GET_ABSENT);
+        }
+    }
+    /* A handle block must be even, four bytes, and wholly inside allocated heap. */
+    {
+        cs_startup_heap heap;memset(&heap,0,sizeof heap);
+        heap.system_next=CS_STARTUP_SYS_ZONE+0x100u;heap.application_next=CS_STARTUP_APP_ZONE+0x100u;
+        REQUIRE(cs_startup_get_handle_inside(&heap,CS_STARTUP_SYS_ZONE+CS_MM_CELL_BYTES));
+        REQUIRE(cs_startup_get_handle_inside(&heap,heap.system_next-4u) && !cs_startup_get_handle_inside(&heap,heap.system_next-2u));
+        REQUIRE(!cs_startup_get_handle_inside(&heap,heap.system_next) && !cs_startup_get_handle_inside(&heap,CS_STARTUP_SYS_ZONE));
+        REQUIRE(!cs_startup_get_handle_inside(&heap,CS_STARTUP_SYS_ZONE+CS_MM_CELL_BYTES+1u));
+        REQUIRE(cs_startup_get_handle_inside(&heap,CS_STARTUP_APP_ZONE+CS_MM_CELL_BYTES));
+        REQUIRE(cs_startup_get_handle_inside(&heap,heap.application_next-4u) && !cs_startup_get_handle_inside(&heap,heap.application_next));
+        REQUIRE(!cs_startup_get_handle_inside(&heap,0) && !cs_startup_get_handle_inside(&heap,0x00010001u));
+        REQUIRE(!cs_startup_get_handle_inside(0,CS_STARTUP_SYS_ZONE+CS_MM_CELL_BYTES));
+    }
     printf("%u startup GetResource core checks passed\n",checks);
     return 0;
 }

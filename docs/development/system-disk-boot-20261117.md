@@ -377,6 +377,61 @@ targets (the selected disk's request after NewHandle returns); the next request,
 is not yet implemented, and the 286 payload has 92 bytes of headroom.
 [Receipt](system-disk-init-appl-zone-20261212.md).
 
+Developer-build update, 2026-12-12: the 286 installer's payload ceiling is raised from
+43,008 to 51,712 bytes ([receipt](pc286-installer-headroom-20261212.md)), and A04F is accepted
+with no effect on both targets as a labelled scope boundary (no usable source documents it);
+the selected disk's next request is ReleaseResource (A9A3), which is not yet implemented.
+[Receipt](system-disk-rdrvr-install-20261212.md).
+
+Developer-build update, 2026-12-12: ReleaseResource (A9A3) is implemented on both targets
+(the master pointer behind a resource handle is set to NIL; the startup allocator cannot
+free, so the memory is leaked); the selected disk's next request is GetResource of an `INIT`
+resource, then DetachResource (A992), which is not yet implemented. The 286 near segment has
+5,237 bytes left. [Receipt](system-disk-release-resource-20261212.md).
+
+Developer-build update, 2026-12-12: DetachResource (A992) is implemented on both targets (the
+resource map's handle field is set to NIL; the block and master pointer stay). The selected disk
+requests `INIT` IDs 0 to 31, detaching IDs 0 to 2, and then asks for CompactMem on the system heap
+(A44C), which is implemented in the next update. The 286 near segment had 4,975 bytes left.
+[Receipt](system-disk-detach-resource-20261212.md).
+
+Developer-build update, 2026-12-12: CompactMem (A04C, A44C) is implemented on both targets (the
+startup allocator never frees, so nothing moves and the result is the room left in the zone).
+The selected disk then asks for BlockMove twice (already served) and for GetFileInfo (A00C),
+which followed (below). The 286 near segment had 4,573 bytes left.
+[Receipt](system-disk-compact-mem-20261212.md).
+
+Developer-build update, 2026-12-12: GetFileInfo by name (A00C) is implemented on both targets. The
+selected disk's own request, for the file named "Finder", is answered with noErr, and the disk then asks
+for `_Launch` (A9F2), which is not implemented and needs the Segment Loader. The 286 near segment has
+3,923 bytes left. [Receipt](system-disk-get-file-info-20261212.md).
+
+Developer-build update, 2026-12-12: the platform-independent layout rules of the Segment Loader (segment 0,
+the A5 world, segment headers and jump table entry states) exist as a tested shared core that no target
+serves or links yet, so nothing in the boot changed. [Receipt](segment-loader-core-20261212.md).
+
+Developer-build update, 2026-12-13: `_Launch` (A9F2) and `_FlushEvents` (A032) are implemented on the
+Mac. The selected disk's Finder starts: its fork is opened as a second resource file, its A5 world and
+segment 1 are built (routine offsets count from after the four-byte segment header, decision L9, which
+supersedes SPEC-0032 LK-3), and its preload resources load. Its first request, `_FlushEvents`, returns and
+its next request is `_InitGraf` (A86E), which the profile does not serve; the Mac stops there. The 286
+is unchanged and has about 3,857 bytes left. Nothing has booted. [Receipt](system-disk-launch-20261213.md).
+
+Developer-build update, 2026-12-13 (later): `_LoadSeg` (A9F0) is implemented on the Mac, so a launched
+application can call routines in its other segments. The selected disk's request order is unchanged; its
+Finder has not reached a segment call. [Receipt](system-disk-launch-20261213.md).
+
+Developer-build update, 2026-12-13 (later still): `_InitGraf` (A86E) is implemented on the Mac with original placeholder
+patterns and cursor (SPEC-0172 Q1), and the Finder's second `_InitFonts` is served with the application's map on top of
+the System map (SPEC-0173). The selected disk's Finder now reaches `_InitWindows` (A912), which is not served. Nothing has
+booted. [Receipt](system-disk-init-graf-20261213.md).
+
+Developer-build update, 2026-12-13 (latest): `_InitWindows` (A912), `_MoreMasters` (A036), `_ZeroScrap` (A9FC) and `_InfoScrap` (A9F9) are
+implemented on the Mac with an original placeholder desktop (SPEC-0174 W1), the two zone records are written (SPEC-0176) and `_GetResource`
+searches the application's map first (SPEC-0177). The selected disk's Finder now reaches `_LoadSeg` for segment 2 (32,384 bytes), which the
+profile refuses because the application zone of SPEC-0146 has 19,544 bytes free (owner decision H1). Nothing has booted.
+[Receipt](system-disk-init-windows-20261213.md).
+
 BootHush 0e9579224364257e6b2c32263561bf07ecaad573 adds the opt-in
 `--mac-floppy-state 1` snapshot: modeled media, motor, track/controller state
 and six device-activity counters, with no media bytes and no guest side effects.

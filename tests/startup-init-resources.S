@@ -18,7 +18,7 @@
     move.b (%a0),%d0
     addq.w #1,%d0
     .word 0xa02e                 /* Copy the complete name into live SysResName. */
-    movea.l #0xa69e,%a2          /* First free system-heap byte after this cold mount. */
+    movea.l #0x469e,%a2          /* First free system-heap byte after this cold mount. */
     move.w #515,%d0
 1:  move.l #0x6853a4fa,(%a2)+   /* Dirty 2,064 bytes; a refusal must leave them intact. */
     dbra %d0,1b

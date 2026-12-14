@@ -161,4 +161,71 @@ cs_m68k_result cs_s1_banked_init_appl_zone_step(const cs_m68k_transfer_backend *
     cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
     cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error);
 
+/* A04F (SPEC-0163). The trap tables of several public toolchains name it _RDrvrInstall; no source this project may
+ * use documents its arguments, result or effects. This profile therefore only ACCEPTS the word as a labelled scope
+ * boundary: it changes no register except the condition codes (set from D0.W as for any OS trap), no zone and no
+ * guest memory beyond the trap-return frame, and it does not install a driver. A superset of the InitApplZone
+ * profile: the same heap callback is entered. A RAM patch on slot 0x4f takes priority, otherwise only this token
+ * enters native code. Other profiles refuse the word as before. */
+#define CS_S1_STARTUP_RDRVR_INSTALL_TOKEN UINT32_C(0x400038)
+cs_m68k_result cs_s1_banked_rdrvr_install_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error);
+
+/* ReleaseResource ($A9A3, SPEC-0164). A superset of the A04F profile: the GetResource callback also handles this
+ * word, with the handle argument at `result`. A RAM patch on slot 0x1a3 takes priority and pops the four argument
+ * bytes like any Pascal procedure; otherwise only this token enters native code, and a saved-entry call (the token's
+ * own thunk, A9A3 followed by RTS) has its return PC above the handle. Other profiles refuse the word as before. */
+#define CS_S1_RELEASE_RESOURCE_TOKEN UINT32_C(0x40003a)
+cs_m68k_result cs_s1_banked_release_resource_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error);
+
+/* DetachResource ($A992, SPEC-0165). A superset of the ReleaseResource profile: the same callback handles this word
+ * with the handle argument at `result`; a RAM patch on slot 0x192 takes priority, and only this token enters native
+ * code. A saved-entry call (the token's own thunk, A992 followed by RTS) has its return PC above the handle. Other
+ * profiles refuse the word as before. */
+#define CS_S1_DETACH_RESOURCE_TOKEN UINT32_C(0x40003e)
+cs_m68k_result cs_s1_banked_detach_resource_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error);
+
+/* CompactMem ($A04C current zone, $A44C system zone; SPEC-0166). A superset of the DetachResource profile: the heap
+ * callback that serves NewPtr also handles these two words, reading D0 (ignored) and TheZone/ApplLimit and returning
+ * the largest allocatable block in D0 with every other register kept. A RAM patch on slot 0x4c takes priority,
+ * otherwise only this token enters native code; it has no thunk bytes, like the NewPtr token. Other profiles refuse
+ * both words as before. */
+#define CS_S1_STARTUP_COMPACT_MEM_TOKEN UINT32_C(0x400042)
+cs_m68k_result cs_s1_banked_compact_mem_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error);
+
+/* GetFileInfo ($A00C, by name; SPEC-0167). A superset of the CompactMem profile: the callback that serves Open and
+ * the fork calls also serves this word (it reads the parameter block, so it needs the 80-byte block in guest RAM and
+ * writes only ioResult and the fifty output bytes). A RAM patch on slot 0x0c wins, otherwise only this token enters
+ * native code; it has no thunk bytes. Other profiles refuse the word as before. */
+#define CS_S1_STARTUP_GET_FILE_INFO_TOKEN UINT32_C(0x400044)
+cs_m68k_result cs_s1_banked_get_file_info_step(const cs_m68k_transfer_backend *backend,
+    cs_trap_gateway *gateway,cs_trap_frame *frame,cs_m68k_bus_report *report,
+    const cs_m68k_stack_limits *limits,const cs_m68k_guard *guard,cs_s1_patch_state *state,
+    cs_s1_startup_service_fn newptr,cs_s1_startup_service_fn mount,
+    cs_s1_startup_service_fn move,cs_s1_startup_service_fn file,
+    cs_s1_startup_service_fn init_resources,cs_s1_startup_service_fn get_resource,
+    cs_s1_startup_service_fn init_fonts,cs_s1_startup_service_fn sys_error);
 #endif

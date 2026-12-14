@@ -39,6 +39,81 @@ the next request, A04F, is not yet implemented. The 286 installer payload has 92
 headroom left. The pinned Windows qualification has not been run and nothing has booted.
 [Developer-build receipt](docs/development/system-disk-init-appl-zone-20261212.md).
 
+A04F followed (the selected disk's request after InitApplZone). It is only accepted, with no
+effect, as a labelled scope boundary because no usable source documents it, so results that
+depend on it say so; the next request is ReleaseResource (A9A3), not yet implemented. The 286
+installer payload ceiling was raised so the payload has room again. The pinned Windows
+qualification has not been run and nothing has booted.
+[A04F receipt](docs/development/system-disk-rdrvr-install-20261212.md),
+[installer headroom receipt](docs/development/pc286-installer-headroom-20261212.md).
+
+ReleaseResource (A9A3) followed on both targets and is implemented from Apple's published
+Resource Manager reference (the handle's master pointer is set to NIL, memory is leaked
+because the startup allocator cannot free). The selected disk then asks GetResource for an
+`INIT` resource, which returns, and then for DetachResource (A992), which followed. The 286 near
+segment has about 5,200 bytes left. The pinned Windows
+qualification has not been run and nothing has booted.
+[Developer-build receipt](docs/development/system-disk-release-resource-20261212.md).
+
+DetachResource (A992) followed on both targets, from the same published reference (the map record's
+handle is set to NIL, the block and its master pointer stay, a later GetResource reloads under a new
+handle). The selected disk walks `INIT` IDs 0 to 31, detaching the three that exist, and then asks for
+CompactMem (A44C), which followed. The 286 near segment had about 5,000 bytes left. The pinned
+Windows qualification has not been run and nothing has booted.
+[Developer-build receipt](docs/development/system-disk-detach-resource-20261212.md).
+
+CompactMem (A04C, and A44C for the system zone) followed on both targets, from Apple's published
+Memory Manager reference: the startup allocator never frees, so nothing can move and the result is
+the room left in the zone. The selected disk then asks for BlockMove twice, which is already served,
+and for GetFileInfo (A00C), which followed (below). The 286 near segment had about 4,570 bytes
+left. The pinned Windows qualification has not been run and nothing has booted.
+[Developer-build receipt](docs/development/system-disk-compact-mem-20261212.md).
+
+GetFileInfo by name (A00C) followed on both targets, from Apple's published File Manager reference:
+the call returns the lock bit and the directory entry's Finder bytes, file number, fork block numbers,
+lengths and dates, with by-index lookups, path names and files with an open fork still refused. The
+selected disk's own request, for the file named "Finder", is answered with noErr; the disk then asks for
+`_Launch` (A9F2), a Segment Loader call that is a much larger job than the services so far. The 286 near
+segment has 3,923 bytes left, so its memory layout must change before more services are added. The
+pinned Windows qualification has not been run and nothing has booted.
+[Developer-build receipt](docs/development/system-disk-get-file-info-20261212.md).
+
+`_Launch` (A9F2) and `_FlushEvents` (A032) followed on the Mac only: the selected disk's Finder now
+starts running under BootHush. Its resource fork becomes the first resource file, its A5 world and segment 1
+are built, and its preload resources are loaded; routine offsets in the jump table count from after the
+four-byte segment header (decision L9, which supersedes an earlier rule and needs the owner's confirmation).
+Its first request, `_FlushEvents`, returns, and its next request is `_InitGraf` (A86E), which needs QuickDraw
+global initialization and its default pattern and cursor assets, an owner decision. **Nothing has booted:**
+no window, menu or desktop exists. The 286 still refuses `_Launch` and has about 3,857 bytes left in its near
+segment. The pinned Windows qualification has not been run.
+[Developer-build receipt](docs/development/system-disk-launch-20261213.md).
+
+`_LoadSeg` (A9F0) is implemented on the Mac as well: an unloaded jump table entry loads its code segment, every
+entry the segment header names becomes a loaded entry, and the caller resumes with its registers and return
+address intact (decisions L11 to L14 need the owner's confirmation). An authored two-segment application checks
+it on the Mac, the 286 refuses it, and the selected disk's request order is unchanged. Nothing has booted.
+
+`_InitGraf` (A86E) and the Finder's second `_InitFonts` (A8FE) are served on the Mac: the published QuickDraw globals
+are written below the application's pointer with original placeholder patterns and cursor (decision Q1 in SPEC-0172,
+which the owner must confirm; font and glyph data are not covered), and the second `_InitFonts` searches the
+application's map before the System map (SPEC-0173). The selected disk's Finder now reaches `_InitWindows` (A912),
+which is not served. Nothing has booted. [Developer-build receipt](docs/development/system-disk-init-graf-20261213.md).
+
+`_InitWindows` (A912), `_MoreMasters` (A036), `_ZeroScrap` (A9FC) and `_InfoScrap` (A9F9) are served on the Mac, the zone records they read are
+written, and `_GetResource` searches the application's map before the System map (SPEC-0174 to SPEC-0178). The desktop is an original
+placeholder (decision W1: no text, no font data). The selected disk's Finder now calls `_LoadSeg` for segment 2, which the profile refuses for lack of
+memory: that segment's code is larger than the application zone of SPEC-0146 (decision H1). Nothing has booted.
+[Developer-build receipt](docs/development/system-disk-init-windows-20261213.md).
+
+The zones now sit at `$4000` to `$7600` (system) and `$A000` to `$1A700` (application) on the Mac (SPEC-0179, decision H1), which lets `_LoadSeg` of
+segments 2 and 3 through. `_SetApplLimit`, `_DisposHandle` of NIL, `_TEInit`, `_InitDialogs`, `_InitAllPacks`, `_GetCursor` and `_SetCursor` are served
+(SPEC-0180 to SPEC-0186), and the selected disk's Finder then reaches `_EventAvail` (A971), which is not served: the next step is an Event Manager
+and an event source. Nothing has booted. [Developer-build receipt](docs/development/system-disk-event-frontier-20261214.md).
+
+The Event Manager's null event, `_GetWMgrPort`, `_OpenPort`/`_SetPort`/`_GetPort`, `_NewRgn`/`_RectRgn`/`_SetRectRgn` and `_TextFont`/`_TextFace`/`_TextMode`/`_TextSize` are now served
+(SPEC-0188 to SPEC-0192). The Finder then asks `_CharWidth` (A88D), which needs font metrics: decision T1 (use the disk's own `FONT` resources at run time, original placeholder
+metrics, or stop here) is the owner's. Nothing has booted. [Developer-build receipt](docs/development/system-disk-text-frontier-20261214.md). The follow-up [receipt](docs/development/system-disk-charwidth-20261214.md) covers the call-graph stack bound and `_CharWidth` served from the disk's own FONT resource, after which the Finder's next request is the unserved `$A9D2`.
+
 ## Earlier startup milestones
 
 Next milestone, 2026-11-17: boot the owner-selected Macintosh System Disk against

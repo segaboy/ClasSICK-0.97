@@ -48,6 +48,7 @@ typedef struct {
     uint32_t data_offset, data_length, map_length;
     uint16_t reference;
     uint8_t ready;
+    uint8_t preload_ok;         /* the file's preload resources were loaded at open (a launched application's file) */
     uint8_t chunk[CS_STARTUP_GET_CHUNK];
 } cs_startup_get_work;
 
@@ -79,4 +80,13 @@ int cs_startup_get_allocate(cs_startup_heap *candidate, uint32_t zone, uint32_t 
     uint32_t length, cs_mm_reply *reply);
 /* True for an even block lying wholly inside allocated heap, extent(length) bytes long. */
 int cs_startup_get_resident(const cs_startup_heap *heap, uint32_t handle, uint32_t length);
+
+/* ReleaseResource ($A9A3, SPEC-0164). Visit every reference record of the cached map in file order; `record`
+ * is the record's offset inside the map, as in cs_get_plan. visit returns nonzero to stop the walk. Returns
+ * CS_GET_FOUND when a visit stopped it, CS_GET_ABSENT when none did, and CS_GET_STOP when no map has been cached
+ * (no GetResource has run) or its lists are damaged. Nothing is read from the medium. */
+typedef int (*cs_get_visit)(void *context, uint32_t record);
+cs_get_outcome cs_startup_get_find_record(const cs_startup_get_work *work, cs_get_visit visit, void *context);
+/* True for an even four-byte handle block lying wholly inside allocated heap. */
+int cs_startup_get_handle_inside(const cs_startup_heap *heap, uint32_t handle);
 #endif

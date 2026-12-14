@@ -11,10 +11,12 @@ SECTOR=512
 TRACKS=((14,0x0002,0x0000,0),(15,0x0001,0x0100,14*SECTOR),
         (15,0x0101,0x0000,29*SECTOR),(15,0x0101,0x0100,44*SECTOR))
 MAX_PAYLOAD=59*SECTOR
-# The installed prefix occupies up to five 17-sector tracks (4 heads).
-# Six 15-sector floppy tracks hold its boot sector, up to 84 payload sectors,
-# and the installer and floppy bootstrap.
-INSTALLER_MAX_PAYLOAD=(5*17-1)*SECTOR
+# The installed prefix occupies up to six 17-sector tracks (4 heads), so it may
+# cross into the next cylinder. Eight 15-sector floppy tracks hold its boot
+# sector, up to 101 payload sectors, and the installer and floppy bootstrap.
+# The near-segment budget (payload plus BSS below 0xf000) is checked separately
+# by the media builder and is the tighter limit for the current payload.
+INSTALLER_MAX_PAYLOAD=(6*17-1)*SECTOR
 INSTALLER_MAX_STAGE=INSTALLER_MAX_PAYLOAD+5*SECTOR
 FLOPPY_BYTES=1228800
 
@@ -35,14 +37,23 @@ def floppy(payload,entry,*,bss_end=None,poison_bss=False,poison_stack=None,verif
         # Test-only: establish nonzero initial memory before the BIOS reads.
         code+=bytes.fromhex('fc bf')+struct.pack('<H',len(payload))+b'\xb9'+struct.pack('<H',bss_end-len(payload))
         code+=bytes.fromhex('b0a5 f3aa')
-    remaining=sectors;branches=[]
-    tracks=TRACKS+((15,0x0201,0x0000,59*SECTOR),(15,0x0201,0x0100,74*SECTOR)) if installer_stage else TRACKS
+    remaining=sectors;branches=[];far_branches=[]
+    # Stages of up to 89 sectors keep the original two-byte failure branches.
+    # Larger stages place the failure code beyond their reach and branch
+    # over a near jump instead.
+    far=installer_stage and sectors>89
+    tracks=TRACKS+((15,0x0201,0x0000,59*SECTOR),(15,0x0201,0x0100,74*SECTOR),
+                   (15,0x0301,0x0000,89*SECTOR),(15,0x0301,0x0100,104*SECTOR)) if installer_stage else TRACKS
     for capacity,cx,dx,bx in tracks:
         count=min(remaining,capacity)
         if not count:break
         code+=b'\xbb'+struct.pack('<H',bx)+b'\xb8'+bytes((count,2))
-        code+=b'\xb9'+struct.pack('<H',cx)+b'\xba'+struct.pack('<H',dx)+bytes.fromhex('cd1372')
-        branches.append(len(code));code.append(0);remaining-=count
+        code+=b'\xb9'+struct.pack('<H',cx)+b'\xba'+struct.pack('<H',dx)
+        if far:
+            code+=bytes.fromhex('cd13 7303 e9');far_branches.append(len(code));code+=b'\0\0'
+        else:
+            code+=bytes.fromhex('cd1372');branches.append(len(code));code.append(0)
+        remaining-=count
     checksum_branch=None
     if verify_payload:
         # Sum exactly the linked payload bytes, excluding last-sector padding.
@@ -66,6 +77,8 @@ def floppy(payload,entry,*,bss_end=None,poison_bss=False,poison_stack=None,verif
         delta=failure-(at+1)
         if not -128<=delta<=127:raise ValueError('loader branch out of range')
         code[at]=delta&255
+    for at in far_branches:
+        code[at:at+2]=struct.pack('<h',failure-(at+2))
     if checksum_branch is not None:
         delta=checksum_failure-(checksum_branch+1)
         if not -128<=delta<=127:raise ValueError('checksum branch out of range')

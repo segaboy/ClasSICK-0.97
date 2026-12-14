@@ -19,7 +19,7 @@ SOURCE = build.ROOT / "tests/startup-init-resources.S"
 CASES = ("ordinary", "empty", "long-name", "patched", "missing", "malformed", "bad-references",
          "preload", "indirect", "read-error", "occupied", "unmounted")
 SUCCESS = {"ordinary", "empty", "long-name", "patched"}
-HEAP = 0xa69e
+HEAP = 0x469e
 DIRTY = bytes.fromhex("6853a4fa") * 516
 STACK = bytes.fromhex("6bb6 7643c0de")
 HEADER = struct.pack(">4I", 256, maps.MAP_OFFSET, 7, maps.MAP_LENGTH)

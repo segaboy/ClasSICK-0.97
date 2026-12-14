@@ -124,7 +124,7 @@ def mount_cases(pc, mac, callers):
     def returned(error, ref):
         return struct.pack(">HHhh", 0x1234, error & 0xffff, error, ref)
     tail = struct.pack(">III", 0x9300, 0x5a5a5a5a, 0x7800)
-    vcb = 0xa080
+    vcb = 0x4080
     mounted = struct.pack(">I", token) + returned(0, -1) + returned(-55, 1)
     def volume(name, attributes):
         return (mounted + struct.pack(">IIIHH", vcb, vcb, vcb, 0xd2d7, attributes) + name +
@@ -267,12 +267,12 @@ def cold_cases(pc, mac, allocation_disks, mount_disks, move_disks, cursor_disks,
     # Compare the caller's actual pointers, guest writes and preserved register
     # results. The completion marker follows the last result in each disk.
     new_ptr = 0x400004 if pc else mac["new_ptr_pc"]
-    allocations = struct.pack(">III", new_ptr, 0x10080, 0x10086) + bytes.fromhex(
-        "00000055 11223344 0000a080 0000a088 00000000 00c70000 00000000 00007800")
+    allocations = struct.pack(">III", new_ptr, 0xa080, 0xa086) + bytes.fromhex(
+        "00000055 11223344 00004080 00004088 00000000 00c70000 00000000 00007800")
     limits = bytes.fromhex("ffffff94 00000000 ff94 1234ff94 00000000 ff94 "
-                           "00010080 00000000 0000 00010082 ba0000ce ee00 0000ff94 00000000 ff94 "
-                           "0000a080 0000 0000a082")
-    patching = bytes.fromhex("00009400 00003456 00010080 00000000")
+                           "0000a080 00000000 0000 0000a082 ba0000ce ee00 0000ff94 00000000 ff94 "
+                           "00004080 0000 00004082")
+    patching = bytes.fromhex("00009400 00003456 0000a080 00000000")
     for name, expected in (("allocations", allocations), ("limits", limits), ("patching", patching)):
         yield ColdCase("new-ptr-"+name, allocation_disks[name], expected, marker_offset=len(expected))
     yield from mount_cases(pc, mac, mount_disks)

@@ -125,7 +125,7 @@ cs_get_outcome cs_startup_get_locate(cs_startup_get_work *work, const cs_mfsv_vo
     if (found != CS_GET_FOUND) return found;
     {
         const uint8_t *entry = work->map + record;
-        if ((entry[4] & CS_STARTUP_GET_UNSUPPORTED_ATTRIBUTES) != 0) return CS_GET_STOP;
+        if ((entry[4] & (work->preload_ok ? 0x80u : CS_STARTUP_GET_UNSUPPORTED_ATTRIBUTES)) != 0) return CS_GET_STOP;
         offset = ((uint32_t)entry[5] << 16) | ((uint32_t)entry[6] << 8) | entry[7];
         if (offset > work->data_length || work->data_length - offset < sizeof prefix) return CS_GET_STOP;
         plan->attributes = entry[4];
@@ -175,6 +175,35 @@ int cs_startup_get_allocate(cs_startup_heap *candidate, uint32_t zone, uint32_t 
     uint32_t size = length > CS_STARTUP_HEAP_END ? UINT32_MAX
                   : CS_STARTUP_GET_MASTER_BYTES + payload_bytes(length);
     return cs_startup_new_ptr(candidate, zone, limit, 0xa11eu, size, reply);
+}
+
+cs_get_outcome cs_startup_get_find_record(const cs_startup_get_work *work, cs_get_visit visit, void *context)
+{
+    if (!work || !work->ready || !visit) return CS_GET_STOP;
+    {
+        const uint8_t *map = work->map;
+        uint32_t length = work->map_length, types = be16(map + 24), names = be16(map + 26), count;
+        if (types < 28u || names > length || types > names || names - types < 2u) return CS_GET_STOP;
+        count = list_count(map + types);
+        if (TIMES8(count) > names - types - 2u) return CS_GET_STOP;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint8_t *entry = map + types + 2u + TIMES8(i);
+            uint32_t entries = list_count(entry + 4), start = be16(entry + 6);
+            if (start > names - types || TIMES12(entries) > names - types - start) return CS_GET_STOP;
+            for (uint32_t j = 0; j < entries; ++j)
+                if (visit(context, types + start + TIMES12(j))) return CS_GET_FOUND;
+        }
+    }
+    return CS_GET_ABSENT;
+}
+
+int cs_startup_get_handle_inside(const cs_startup_heap *heap, uint32_t handle)
+{
+    if (!heap || (handle & 1u)) return 0;
+    if (handle >= CS_STARTUP_SYS_ZONE + CS_MM_CELL_BYTES && handle <= heap->system_next &&
+        CS_STARTUP_GET_MASTER_BYTES <= heap->system_next - handle) return 1;
+    return handle >= CS_STARTUP_APP_ZONE + CS_MM_CELL_BYTES && handle <= heap->application_next &&
+        CS_STARTUP_GET_MASTER_BYTES <= heap->application_next - handle;
 }
 
 int cs_startup_get_resident(const cs_startup_heap *heap, uint32_t handle, uint32_t length)

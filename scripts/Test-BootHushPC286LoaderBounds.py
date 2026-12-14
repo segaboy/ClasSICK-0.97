@@ -17,24 +17,24 @@ def sha(data):
 def installed_payload_bounds(exe,assembler,linker,root):
     build=import_module('Build-PC286PreviewMedia').build_install_media
     cases={}
-    for sectors in (60,67,68,84,85):
+    for sectors in (60,67,68,84,85,101,102):
         payload=bytearray((n*31+n//512)&255 for n in range(sectors*512))
         payload[:6]=bytes.fromhex('b0a5e680ebfe')
         target=root/f'installed-{sectors}'
-        if sectors==85:
+        if sectors==102:
             try:
                 build(payload,0,len(payload),assembler,linker,target)
             except ValueError as error:
                 if str(error)!='payload or BSS outside the near-segment budget':raise
             else:
-                raise AssertionError('payload beyond five tracks accepted')
+                raise AssertionError('payload beyond six tracks accepted')
             cases[str(sectors)]={'rejected':True}
             continue
         package=build(bytes(payload),0,len(payload),assembler,linker,target)
         assert package['constants']['PAYLOAD_SECTORS']==sectors
         fixed=target/'hard-disk.img'
-        if sectors==84:
-            # Install at capacity on a blank model disk. The independently
+        if sectors in (84,101):
+            # Install at the old and the current capacity on a blank model disk. The independently
             # generated prefix requires cylinder 1/head 0 during write,
             # verify, and cold load. Compare the entire fixed disk first.
             fixed=target/'installed.img'
@@ -127,13 +127,15 @@ def main():
         assert actual==([payload[offset-1],0] if offset else [0])
         assert sha(image.read_bytes())==image_sha
         failures.append({'chs':chs,'command':cmd,'result':response})
-    # Both remaining floppy tracks must load before verifying the checksum.
+    # Every installer-stage track, through cylinder 3, must load before verifying the checksum.
     stage=bytes(payload)+bytes((i%251 for i in range(INSTALLER_MAX_STAGE-MAX_PAYLOAD)))
     stage_image=floppy(stage,0,verify_payload=True,installer_stage=True)
     stage_cases={}
     for name,options,expected in (('full',[],0xa5),('checksum',[],0xed),
                                    ('read',['--fail-floppy-read','2:0:1'],0xee),
-                                   ('last-read',['--fail-floppy-read','2:1:1'],0xee)):
+                                   ('second-read',['--fail-floppy-read','2:1:1'],0xee),
+                                   ('third-read',['--fail-floppy-read','3:0:1'],0xee),
+                                   ('last-read',['--fail-floppy-read','3:1:1'],0xee)):
         data=bytearray(stage_image)
         if name=='checksum':data[512+len(stage)-1]^=1
         path=root/('installer-stage-'+name+'.img');path.write_bytes(data)

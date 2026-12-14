@@ -218,7 +218,7 @@ cs_mac_screen_size_end:
        The fixed startup profile cannot grow or reset the application zone. */
     .global cs_mac_set_appl_base
 cs_mac_set_appl_base:
-    cmpa.l #0x10000,%a0
+    cmpa.l #0xa000,%a0
     bcc.w cs_mac_startup_stop
     move.w #0,%d0
     move.w %d0,cs_mac_memory_error
@@ -364,6 +364,117 @@ cs_mac_init_appl_zone:
     clr.w %d0
     rts
 
+    /* SPEC-0166: CompactMem. D0 on entry is ignored (nothing can move). D0 on exit is the largest allocatable block of
+       the zone the pushed word names; every other register and the caller's X flag are preserved, and N and Z follow
+       the low word of D0 (SPEC-0023). The C helper writes the memory-error word; a refused word stops the profile. */
+    .global cs_mac_compact_mem
+cs_mac_compact_mem:
+    move.l #0xa04c,-(%sp)
+    bra.s .Lcompact_mem
+    .global cs_mac_compact_mem_sys
+cs_mac_compact_mem_sys:
+    move.l #0xa44c,-(%sp)
+.Lcompact_mem:
+    move.w %sr,-(%sp)
+    movem.l %d1/%a0-%a1,-(%sp)
+    move.l 14(%sp),-(%sp)
+    jsr cs_mac_compact_startup_mem
+    addq.l #4,%sp
+    cmpi.l #-1,%d0
+    beq.w cs_mac_startup_stop
+    movem.l (%sp)+,%d1/%a0-%a1
+    move.w (%sp)+,%ccr
+    addq.l #4,%sp
+    tst.w %d0
+    rts
+
+    /* SPEC-0175: MoreMasters (A036). No argument. The C helper takes one block of master pointers from the current zone
+       and returns the memory error, zero or memFullErr, sign-extended: D0 on exit. A0, D1, A1 and every other register
+       are preserved, as is the caller's X flag; N and Z follow the result like the other Memory Manager traps. */
+    .global cs_mac_more_masters
+cs_mac_more_masters:
+    move.w %sr,-(%sp)
+    movem.l %d1/%a0-%a1,-(%sp)
+    jsr cs_mac_more_masters_request
+    cmpi.l #-1,%d0
+    beq.w cs_mac_startup_stop
+    movem.l (%sp)+,%d1/%a0-%a1
+    move.w (%sp)+,%ccr
+    tst.w %d0
+    rts
+
+    /* SPEC-0180: SetApplLimit (A02D). A0 = zoneLimit. The C helper lowers an over-high limit to the profile's minimum
+       stack, stores ApplLimit and returns noErr, or returns -1 for what the profile cannot model. D0.W is the result
+       code on exit; A0, D1, A1 and every other register are preserved, as is the caller's X flag; N and Z follow D0. */
+    .global cs_mac_set_appl_limit
+cs_mac_set_appl_limit:
+    move.w %sr,-(%sp)
+    movem.l %d1/%a0-%a1,-(%sp)
+    move.l %a0,-(%sp)
+    jsr cs_mac_set_appl_limit_request
+    addq.l #4,%sp
+    cmpi.l #-1,%d0
+    beq.w cs_mac_startup_stop
+    movem.l (%sp)+,%d1/%a0-%a1
+    move.w (%sp)+,%ccr
+    tst.w %d0
+    rts
+
+    /* SPEC-0181: DisposHandle (A023). A0 = handle. The C helper returns the result code sign-extended in D0 (a NIL
+       handle: nilHandleErr) or -1 for a handle the profile cannot release. A0, D1, A1 and every other register are
+       preserved, as is the caller's X flag; N and Z follow D0.W. */
+    .global cs_mac_dispos_handle
+cs_mac_dispos_handle:
+    move.w %sr,-(%sp)
+    movem.l %d1/%a0-%a1,-(%sp)
+    move.l %a0,-(%sp)
+    jsr cs_mac_dispos_handle_request
+    addq.l #4,%sp
+    cmpi.l #-1,%d0
+    beq.w cs_mac_startup_stop
+    movem.l (%sp)+,%d1/%a0-%a1
+    move.w (%sp)+,%ccr
+    tst.w %d0
+    rts
+
+    /* SPEC-0182: TEInit (A9CC). No argument and no result. The C helper allocates the TextEdit scrap handle; it
+       returns 0 for what the profile cannot do and the profile stops. Every register and the caller's flags are
+       preserved. */
+    .global cs_mac_te_init
+cs_mac_te_init:
+    move.w %sr,-(%sp)
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    jsr cs_mac_te_init_request
+    tst.l %d0
+    beq.w cs_mac_startup_stop
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
+    move.w (%sp)+,%ccr
+    rts
+
+    /* SPEC-0184: InitAllPacks (A9E6). No argument and no result. Apple's Package Manager reference says it loads the
+       packages into memory (and the call is made for every launch). The profile serves no package routine, so none
+       can be called and no package is loaded: the call is accepted with no effect. No register, flag or memory byte is
+       changed. */
+    .global cs_mac_init_all_packs
+cs_mac_init_all_packs:
+    rts
+
+    /* SPEC-0163: A04F. Trap tables in several public toolchains name it _RDrvrInstall, but no source this
+       project may use documents what it does. It is accepted as a scope boundary with no effect: no register,
+       flag or memory byte is changed here (the dispatcher's own D0 word test still sets the flags). */
+    .global cs_mac_rdrvr_install
+cs_mac_rdrvr_install:
+    rts
+
+    /* SPEC-0170: FlushEvents (A032), D0.W = whichMask, D0 high word = stopMask. No component of this profile posts or
+       queues an event, so the Operating System event queue is empty by construction and every event the call would
+       remove is already gone: D0.W is 0 ("all events were removed", Inside Macintosh: Toolbox Essentials), nothing else
+       changes. When any event source is added this service must honor the masks and be revisited. */
+    .global cs_mac_flush_events
+cs_mac_flush_events:
+    clr.w %d0
+    rts
+
     /* Synchronous file services use the private IWM stack. Pass the
        exact live guest return span so their parameter writes cannot alias it. */
     .macro file_request routine, selector
@@ -452,6 +563,11 @@ cs_mac_open_rf:
     bra.w .Lfile_status
 cs_mac_get_eof:
     file_request cs_mac_get_eof_request
+    bra.w .Lfile_status
+
+    .global cs_mac_get_file_info
+cs_mac_get_file_info:
+    file_request cs_mac_get_file_info_request
     bra.w .Lfile_status
 
     .global cs_mac_close

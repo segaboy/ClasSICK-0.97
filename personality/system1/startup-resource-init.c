@@ -23,7 +23,7 @@ static void put_long(uint8_t *p, uint32_t value)
 
 /* All reference lists are between the type directory and the name list.
  * Check before adding or multiplying so these checks hold for 16-bit size_t. */
-static cs_mfsv_result validate_lists(const uint8_t *map, size_t length, uint32_t data_bytes)
+static cs_mfsv_result validate_lists(const uint8_t *map, size_t length, uint32_t data_bytes, unsigned refused)
 {
     size_t types = word(map + 24), names = word(map + 26);
     if (types < 28 || names > length || types > names || names - types < 2)
@@ -44,7 +44,7 @@ static cs_mfsv_result validate_lists(const uint8_t *map, size_t length, uint32_t
                 map[names + name] > length - names - name - 1u)) return CS_MFSV_FORMAT;
             /* These cases require creating resource handles or resolving a
              * reference to another file before this startup call can return. */
-            if (r[4] & (0x80u | 0x04u)) return CS_MFSV_UNAVAILABLE;
+            if (r[4] & refused) return CS_MFSV_UNAVAILABLE;
             uint32_t offset = ((uint32_t)r[5] << 16) | ((uint32_t)r[6] << 8) | r[7];
             if (offset > data_bytes || data_bytes - offset < 4u) return CS_MFSV_FORMAT;
         }
@@ -52,14 +52,15 @@ static cs_mfsv_result validate_lists(const uint8_t *map, size_t length, uint32_t
     return CS_MFSV_OK;
 }
 
-cs_mfsv_result cs_startup_map_plan(cs_startup_heap *heap, const cs_startup_resource_map *info,
-    uint16_t reference, uint8_t *map, size_t capacity, uint32_t *handle)
+cs_mfsv_result cs_startup_map_plan_flags(cs_startup_heap *heap, const cs_startup_resource_map *info,
+    uint16_t reference, uint8_t *map, size_t capacity, uint32_t *handle, unsigned flags)
 {
     if (!heap || !info || !map || !handle || !reference || reference > INT16_MAX)
         return CS_MFSV_ARGUMENT;
     if (info->map_length > capacity || capacity > CS_BLOCK_NATIVE_LIMIT) return CS_MFSV_CAPACITY;
     if (info->map_length < 30) return CS_MFSV_FORMAT;
-    cs_mfsv_result status = validate_lists(map, (size_t)info->map_length, info->data_length);
+    cs_mfsv_result status = validate_lists(map, (size_t)info->map_length, info->data_length,
+        (flags & CS_MAP_PLAN_PRELOAD) ? 0x80u : (0x80u | 0x04u));
     if (status != CS_MFSV_OK) return status;
 
     cs_mm_reply allocation;
@@ -84,4 +85,10 @@ cs_mfsv_result cs_startup_map_plan(cs_startup_heap *heap, const cs_startup_resou
     map[23] |= 0x80u; /* mapReadOnly */
     *handle = allocation.value;
     return CS_MFSV_OK;
+}
+
+cs_mfsv_result cs_startup_map_plan(cs_startup_heap *heap, const cs_startup_resource_map *info,
+    uint16_t reference, uint8_t *map, size_t capacity, uint32_t *handle)
+{
+    return cs_startup_map_plan_flags(heap, info, reference, map, capacity, handle, 0);
 }

@@ -4,9 +4,12 @@
 #define CLASSICK_SYSTEM1_STARTUP_HEAP_H
 #include "../../core/memory/manager.h"
 
-/* SPEC-0146. Guest addresses for the two fixed startup zones. */
-#define CS_STARTUP_SYS_ZONE UINT32_C(0xa000)
-#define CS_STARTUP_APP_ZONE UINT32_C(0x10000)
+/* SPEC-0146 as superseded by SPEC-0179. Guest addresses for the two fixed startup zones. The system zone is
+ * [SYS_ZONE, APP_ZONE) but allocations in it stop at SYS_LIMIT: the bytes between SYS_LIMIT and APP_ZONE belong
+ * to the startup stack, the handoff code the disk loads at $8000 and the profile's test fixtures. */
+#define CS_STARTUP_SYS_ZONE UINT32_C(0x4000)
+#define CS_STARTUP_SYS_LIMIT UINT32_C(0x7600)
+#define CS_STARTUP_APP_ZONE UINT32_C(0xa000)
 #define CS_STARTUP_HEAP_END UINT32_C(0x1a700)
 #define CS_STARTUP_MEM_ERR 0x220u
 
@@ -36,4 +39,12 @@ int cs_startup_new_handle(cs_startup_heap *next, uint32_t current, uint32_t limi
  * first application allocation. The system zone and ApplLimit are untouched. A port stores the
  * application zone as TheZone and clears the memory-error word. */
 void cs_startup_init_appl_zone(cs_startup_heap *heap);
+
+/* SPEC-0166. CompactMem (A04C current zone, A44C system zone). The startup allocator has no free blocks, so
+ * nothing can move: the largest allocatable block is the zone's remaining capacity, the same bound a NewPtr of
+ * that size passes. `largest` is that size (zero when the zone is full or ApplLimit lies below the cursor).
+ * Same configuration checks as cs_startup_new_ptr; any other word, or a bad configuration, returns 0 and leaves
+ * `largest` alone. The heap is never changed. */
+int cs_startup_compact_mem(const cs_startup_heap *heap, uint32_t current, uint32_t limit,
+    uint16_t word, uint32_t *largest);
 #endif

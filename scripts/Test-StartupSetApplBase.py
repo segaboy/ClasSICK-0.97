@@ -32,8 +32,8 @@ def run(args):
             base = 0x30000 if pc else 0
             runtime = (['--boot-drive','hard-disk','--hard-disk',built/'installed.img'] if pc else
                        ['--rom',built/'a'/normal.builder.ROM])
-            for section, start in ([('ignored',a) for a in (0,1,0xe300,0xfffe,0xffff,0x10000,0x1a700,0xffffffff)] +
-                                   [('patched',0x10000),('direct',0xe300)]):
+            for section, start in ([('ignored',a) for a in (0,1,0x8300,0x9ffe,0x9fff,0xa000,0x1a700,0xffffffff)] +
+                                   [('patched',0xa000),('direct',0x8300)]):
                 image = bytearray(callers[section])
                 needle = bytes.fromhex('207c0000e300')
                 if image.count(needle) != 1:
@@ -42,11 +42,11 @@ def run(args):
                 floppy = work/'fixture.img'
                 floppy.write_bytes(image.ljust(1228800,b'\0') if pc else image)
                 before = sha(floppy)
-                refused = section=='ignored' and start>=0x10000
+                refused = section=='ignored' and start>=0xa000
                 opts = ['--until-post','0xd2'] if pc and refused else (
                     ['--until-pc',str(manifest['mac']['startup_stop_pc'])] if refused else
                     ['--until',f'{base+0x9122}:1:172'])
-                spans = [(0x9100,35),(0x220,2),(0x10080,4),(0xa080,4),(0x118,4),(0x2aa,4),(0x9124,2)]
+                spans = [(0x9100,35),(0x220,2),(0xa080,4),(0x4080,4),(0x118,4),(0x2aa,4),(0x9124,2)]
                 opts += [x for at,n in spans for x in ('--inspect',f'{base+at}:{n}')]
                 row = pair.observer.guest(exe,lane,[*runtime,'--floppy',floppy,*opts],60000000)
                 if row['status']!='condition_met':
@@ -56,7 +56,7 @@ def run(args):
                     raise ValueError('incomplete authored result')
                 transcript,error,app,system,zone,appzone,early_error = fields
                 if (app,system,zone,appzone) != tuple(bytes.fromhex(v) for v in
-                        ('76543210','456789ab','00010000','00010000')):
+                        ('76543210','456789ab','0000a000','0000a000')):
                     raise ValueError('ignored request changed live heap data or zone identities')
                 if refused:
                     if transcript!=bytes(35) or error!=bytes.fromhex('5a3c'):
@@ -64,7 +64,7 @@ def run(args):
                 else:
                     code=0x4321 if section=='patched' else 0
                     expected=struct.pack('>6IHII',0x12340000|code,0x24681357,0x11223344,start,
-                                         0x13579bdf,0x7800,0x2710|(0 if code else 4),0x10084,0xa084)+b'\xac'
+                                         0x13579bdf,0x7800,0x2710|(0 if code else 4),0xa084,0x4084)+b'\xac'
                     if (transcript!=expected or error!=bytes(2) or
                             early_error!=bytes.fromhex('5a3c' if code else '0000')):
                         raise ValueError(f'{lane}/{section}: registers, CCR, stack, cursors or MemErr differ: {transcript.hex()}')

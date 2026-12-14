@@ -26,7 +26,7 @@ def header(name):
 
 
 BEFORE, AFTER, NEIGHBOR, NOT_FOUND, MEM_FULL = 0x77f2, 0x77f8, 0x7643c0de, -192, -108
-BLOCK, SYS, HEAP_SPAN, APP_FIRST = 4 + LENGTH, 0x40, 4096, 0x10080
+BLOCK, SYS, HEAP_SPAN, APP_FIRST = 4 + LENGTH, 0x40, 4096, 0xa080
 # name: (caller section, resource attributes, returns to the caller, sector failed on the payload pass)
 CASES = {"absent": ("absent", SYS, True, None), "present-sys": ("present", SYS, True, None),
          "present-app": ("present", 0, True, None), "no-memory": ("nomem", 0, True, None),

@@ -30,7 +30,7 @@
     movea.l %a0,%a2
     move.l #0x11223344,(%a0)
     move.b #0x55,4(%a0)
-    move.l #0x77777777,0x10086     /* Poison the following clear request. */
+    move.l #0x77777777,0xa086     /* Poison the following clear request. */
     moveq #3,%d0
     .word 0xa31e
     move.l %a0,(%a4)+
@@ -44,8 +44,8 @@
     move.l %a0,(%a4)+
     movea.l %a0,%a2
     move.b #0xc7,7(%a0)
-    move.l #0x66666666,0xa088
-    move.b #0x66,0xa08c
+    move.l #0x66666666,0x4088
+    move.b #0x66,0x408c
     moveq #5,%d0
     .word 0xa71e
     move.l %a0,(%a4)+
@@ -79,19 +79,19 @@
     move.l %a0,(%a4)+
     move.l %d0,(%a4)+
     move.w 0x220,(%a4)+
-    move.b #0xba,0x10081           /* Preserve the preceding allocation. */
+    move.b #0xba,0xa081           /* Preserve the preceding allocation. */
     move.b #0x77,0x17fff           /* Last and first bytes of two 286 banks. */
     move.b #0x77,0x18000
     move.b #0xce,0x1a700           /* Immediately beyond the app heap. */
-    move.l #0xa67e,%d0              /* Exact app space left after zero-size. */
+    move.l #0x1067e,%d0             /* Exact app space left after zero-size. */
     .word 0xa31e
     move.l %a0,(%a4)+
-    move.b 0x10081,(%a4)+
+    move.b 0xa081,(%a4)+
     move.b 0x17fff,(%a4)+
     move.b 0x18000,(%a4)+
     move.b 0x1a700,(%a4)+
     move.l %a0,%d1
-    addi.l #0xa67d,%d1
+    addi.l #0x1067d,%d1
     movea.l %d1,%a2
     move.b #0xee,(%a2)
     move.b 0x1a6ff,(%a4)+
@@ -105,7 +105,7 @@
     .word 0xa51e                   /* The system zone is still available. */
     move.l %a0,(%a4)+
     move.w 0x220,(%a4)+
-    move.l #0xa000,0x118           /* Plain NewPtr in the current SysZone. */
+    move.l #0x4000,0x118           /* Plain NewPtr in the current SysZone. */
     moveq #1,%d0
     .word 0xa11e
     move.l %a0,(%a4)+

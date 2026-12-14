@@ -21,15 +21,15 @@ gr, ir, maps, normal, boot, build, cursor = fonts.gr, fonts.ir, fonts.maps, font
 SOURCE = build.ROOT / "tests/startup-new-handle.S"
 SECTIONS = ("sizes", "exhaust", "patch", "independent", "service")
 D1, A1 = 0x2468ace0, 0x9b00
-APP_FIRST, SYS_FIRST, APP_LIMIT, SYS_LIMIT, HEAP_END, MEMFULL = 0x10080, 0xa080, 0x1a700, 0x10000, 0x1a700, 0xff94
+APP_FIRST, SYS_FIRST, APP_LIMIT, SYS_LIMIT, HEAP_END, MEMFULL = 0xa080, 0x4080, 0x1a700, 0x7600, 0x1a700, 0xff94
 # name: (section, calls as (trap word, size), extra heap spans as (address, expected bytes))
 CASES = {
-    # The CLEAR payload at 0x100ac is eight zero bytes; the zero-length handle that follows it puts its master
-    # pointer (0x100b8) in the next four, and only the bytes after that keep the 0xa5 fill. The system-zone CLEAR
+    # The CLEAR payload at 0xa0ac is eight zero bytes; the zero-length handle that follows it puts its master
+    # pointer (0xa0b8) in the next four, and only the bytes after that keep the 0xa5 fill. The system-zone CLEAR
     # payload is twelve zero bytes, followed by four untouched fill bytes.
     "sizes": ("sizes", [(0xa122, 0x23), (0xa322, 8), (0xa122, 0), (0xa522, 5), (0xa722, 12)],
-              [(0x100ac, bytes(8) + struct.pack(">I", 0x100b8) + b"\xa5" * 4), (0xa08e, bytes(12) + b"\xa5" * 4)]),
-    "exhaust": ("exhaust", [(0xa122, 0x7fffffff), (0xa722, 0xffffff00), (0xa122, 0xa67d), (0xa122, 0xa67c), (0xa122, 0)], []),
+              [(0xa0ac, bytes(8) + struct.pack(">I", 0xa0b8) + b"\xa5" * 4), (0x408e, bytes(12) + b"\xa5" * 4)]),
+    "exhaust": ("exhaust", [(0xa122, 0x7fffffff), (0xa722, 0xffffff00), (0xa122, 0x1067d), (0xa122, 0x1067c), (0xa122, 0)], []),
     "patch": ("patch", [(0xa122, 0x40), (0xa722, 0x40)], []),
     "independent": ("independent", [(0xa122, 8)], []),
 }

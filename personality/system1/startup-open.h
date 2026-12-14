@@ -44,7 +44,7 @@ int32_t cs_startup_fork_eof(const cs_startup_fork_slot *slot, uint16_t reference
 #define CS_STARTUP_DATA_REFERENCE UINT16_C(32)
 typedef struct {
     uint16_t reference, start;
-    uint32_t logical, physical;
+    uint32_t logical, physical, file_id;
 } cs_startup_data_fork;
 int32_t cs_startup_open_data(cs_startup_data_fork *slot, const cs_mfsv_volume *volume,
     cs_mfsv_workspace *scratch, const uint8_t *name, unsigned length,
@@ -55,4 +55,16 @@ int32_t cs_startup_close_check(const cs_startup_data_fork *slot, const cs_startu
     uint16_t reference);
 int32_t cs_startup_close_data(cs_startup_data_fork *slot, const cs_startup_fork_slot *resource,
     uint16_t reference);
+
+/* GetFileInfo by name on the stable mounted startup volume (SPEC-0167). On success `out` holds the fifty bytes of
+ * the file parameter block from ioFlAttrib (offset 30) through ioFlMdDat (offset 79), in file order and big-endian;
+ * the caller copies them into guest memory and sets ioResult. Every refusal leaves `out` untouched. A positive
+ * directory index, a name this profile cannot decide, and a file that has an open fork (whose reference number and
+ * name the call would also return) defer: the adapter stops through its existing refusal and writes nothing. The
+ * entry argument is native scratch for the lookup. */
+#define CS_STARTUP_FILE_INFO_BYTES 50u
+int32_t cs_startup_get_file_info(const cs_mfsv_volume *volume, cs_mfsv_workspace *scratch,
+    const uint8_t *name, unsigned length, int16_t vref, uint8_t version, int16_t index,
+    const cs_startup_fork_slot *resource, const cs_startup_data_fork *data, cs_mfs_entry *entry,
+    uint8_t out[CS_STARTUP_FILE_INFO_BYTES]);
 #endif

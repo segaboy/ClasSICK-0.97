@@ -57,11 +57,11 @@
     .section .sizes,"ax"
     begin
     call 3f,0x23                 /* Odd size: app zone, rounded up. */
-    fill 0x100ac,16
+    fill 0xa0ac,16
     call 4f,8                    /* CLEAR zeroes exactly the requested payload bytes. */
     call 3f,0                    /* A zero-length handle still reserves two payload bytes. */
     call 5f,5                    /* System zone. */
-    fill 0xa08e,16
+    fill 0x408e,16
     call 6f,12                   /* System zone and CLEAR. */
     finish
     subs
@@ -70,8 +70,8 @@
     begin
     call 3f,0x7fffffff           /* Larger than any heap. */
     call 6f,0xffffff00           /* Negative as a signed long. */
-    call 3f,0xa67d               /* One byte over the application zone's capacity once the master pointer is added. */
-    call 3f,0xa67c               /* Exactly fills the zone. */
+    call 3f,0x1067d              /* One byte over the application zone's capacity once the master pointer is added. */
+    call 3f,0x1067c              /* Exactly fills the zone. */
     call 3f,0                    /* No room is left. */
     finish
     subs

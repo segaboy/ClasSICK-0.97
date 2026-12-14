@@ -8,10 +8,10 @@
 static cs_m68k_result observe_refusal(cs_m68k_result result, const cs_m68k_bus_report *report);
 /* The normal runtime now steps with the GetResource dispatcher; this probe keeps the older fork-only
  * dispatcher, which refuses InitResources so the observer below can take that request. */
-#define cs_s1_banked_init_appl_zone_step(b,g,f,r,l,guard,s,newptr,mount,move,file,init,get,fonts,sys) \
+#define cs_s1_banked_get_file_info_step(b,g,f,r,l,guard,s,newptr,mount,move,file,init,get,fonts,sys) \
     observe_refusal(cs_s1_banked_fork_step(b,g,f,r,l,guard,s,newptr,mount,move,file),r)
 #include "../../platform/pc286/disk-startup.c"
-#undef cs_s1_banked_init_appl_zone_step
+#undef cs_s1_banked_get_file_info_step
 
 uint8_t cs_pc286_resource_map[2048];
 static uint8_t map_staging[sizeof cs_pc286_resource_map];

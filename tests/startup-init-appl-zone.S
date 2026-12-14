@@ -49,7 +49,7 @@
     call 3f,0x10                 /* Application zone. */
     call 4f,0x20                 /* A handle in the application zone. */
     call 5f,0x18                 /* System zone. */
-    move.l #0xa000,0x118         /* The system zone becomes current. */
+    move.l #0x4000,0x118         /* The system zone becomes current. */
     call 3f,8
     call 3f,0x7fffffff           /* memFullErr: the memory-error word is nonzero now. */
     call 6f,0x5a5a0000           /* Discards the application zone, makes it current, clears the error word. */
@@ -60,7 +60,7 @@
 
     .section .limit,"ax"         /* ApplLimit is untouched and exhaustion is forgotten. */
     begin
-    move.l #0x10100,0x130
+    move.l #0xa100,0x130
     call 3f,0x40
     call 6f,0x5a5a0000
     call 3f,0x80                 /* Fills the zone to the limit exactly. */

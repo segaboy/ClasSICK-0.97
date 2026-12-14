@@ -25,7 +25,9 @@ SHARED = ["core/storage/block-read.c", "core/storage/mac-boot-header.c",
           "personality/system1/startup-mount.c", "personality/system1/startup-open.c",
           "personality/system1/startup-resource-map.c", "personality/system1/startup-resource-init.c",
           "personality/system1/startup-get-resource.c"]
-MAC = [*SHARED, "core/services/traps.c", "arch/m68k/disk-startup-reset.S",
+MAC = [*SHARED, "personality/system1/startup-segment.c", "personality/system1/startup-launch.c",
+       "personality/system1/startup-quickdraw.c", "personality/system1/startup-window.c", "personality/system1/startup-zone.c",
+    "personality/system1/startup-scrap.c", "personality/system1/startup-font.c", "core/services/traps.c", "arch/m68k/disk-startup-reset.S",
        "arch/m68k/disk-startup-get-resource.S", "platform/mac128k/iwm-read.c",
        "platform/mac128k/iwm-capture.S", "platform/mac128k/startup-floppy.c", "platform/mac128k/disk-startup.c"]
 PC = [*SHARED, "core/cpu/m68k.c", "core/cpu/m68k-bus.c", "core/memory/guest.c",
@@ -57,6 +59,115 @@ def source_hashes(pc_sources=None, mac_sources=None):
                 sources.add(rel)
                 pending.append(rel)
     return {path: sha(ROOT/path) for path in sorted(sources)}
+
+
+# SPEC-0187 (revised): the startup C code runs on three small stacks, so the build bounds the deepest call chain of
+# every C function that assembly enters against the stack that assembly switches to, not the sum of all frames.
+# Edges come from the linked image's own disassembly: direct calls and branches to another function's first
+# instruction, and register calls (`jsr %a4@`). A register call is resolved to the functions whose entry address
+# the calling function itself materializes as an immediate (the compiler keeps a repeatedly called function's
+# address in a register), plus this reviewed table of calls through a stored function pointer. A register call that
+# neither resolves nor is listed stops the build; adding a call through a function pointer needs an entry here.
+INDIRECT_CALLS = {
+    "cs_block_read": ("startup_read",),                              # device->read, bound in startup-floppy.c
+    "find_matching": ("cs_startup_possible_name", "exact_name"),     # the name matcher
+    "cs_startup_get_stream": ("sink", "get_sink"),                   # the stream sinks in startup-launch.c and disk-startup.c
+    "cs_startup_get_find_record": ("release_visit",),                # the record visitor in disk-startup.c
+}
+PROBE_STACK_BYTES = 3072    # probes/mac128k/startup-resource-entry.S: stack below the system zone, $9400 to $A000
+PUSH_BYTES = {"movel": 4, "movew": 2, "moveb": 2, "pea": 4}
+
+
+def stack_depths(dis, symbols, frames):
+    """Return rows {entry, root, bytes, budget} for every C function that an assembly function calls; budget is None
+    for code that runs on a caller-provided stack. bytes is the deepest chain below the call, return addresses and the
+    arguments the assembly pushed included."""
+    private_top = symbols["__mount_stack_top"] - 22      # what the service glue loads into %sp
+    budgets = {"service": private_top - symbols["__mount_work_end"],
+               "reset": 0x4000 - symbols["__mount_stack_top"], "probe": PROBE_STACK_BYTES}
+    funcs, order, current = {}, [], None
+    for line in dis.splitlines():
+        head = re.match(r"^([0-9a-f]+) <(\S+)>:$", line)
+        if head:
+            current = head.group(2)
+            funcs[current] = {"addr": int(head.group(1), 16), "ins": []}
+            order.append(current)
+            continue
+        cells = line.split("\t")
+        if current and len(cells) >= 3 and cells[2].strip():
+            funcs[current]["ins"].append(cells[2].strip())
+    entry_of = {f["addr"]: name for name, f in funcs.items()}
+    calls = {name: set() for name in funcs}
+    unresolved = {}
+    for name, f in funcs.items():
+        indirect, literals, switch = 0, set(), None
+        f["pushes"], pushed = [], 0
+        for text in f["ins"]:
+            mnemonic, _, operand = text.partition(" ")
+            operand = operand.strip()
+            target = re.match(r"^[0-9a-f]+ <(\S+?)>$", operand)
+            to_entry = target and "+" not in target.group(1)
+            if re.match(r"^(jsr|bsr)", mnemonic):
+                if to_entry and target.group(1) in funcs:
+                    calls[name].add(target.group(1))
+                    f["pushes"].append((target.group(1), pushed))
+                else:
+                    indirect += 1
+            elif re.match(r"^(jmp|jra|b[a-z]+|db[a-z]+)$", mnemonic):
+                if to_entry and target.group(1) in funcs and target.group(1) != name:
+                    calls[name].add(target.group(1))
+                    f["pushes"].append((target.group(1), pushed))
+            else:
+                for number in re.findall(r"#(\d+)", operand):
+                    if int(number) in entry_of and entry_of[int(number)] != name:
+                        literals.add(entry_of[int(number)])
+                for sym in re.findall(r"<([\w.$]+)>", operand):
+                    if sym in funcs and sym != name:
+                        literals.add(sym)
+                lea = re.match(r"^(?:0x)?([0-9a-f]+)(?: <[^>]+>)?,%sp$", operand)
+                if mnemonic == "lea" and lea:
+                    switch = int(lea.group(1), 16)
+                    pushed = 0
+                if operand.endswith(",%sp@-") and mnemonic in PUSH_BYTES:
+                    pushed += PUSH_BYTES[mnemonic]
+        f["switch"] = switch
+        if indirect:
+            known = literals | {t for t in INDIRECT_CALLS.get(name, ()) if t in funcs}
+            if not known:
+                unresolved[name] = indirect
+            calls[name] |= known
+    if unresolved:
+        raise ValueError("unresolved call through a pointer: " + ", ".join(sorted(unresolved)))
+    memo, active = {}, []
+
+    def depth(name):
+        if name in memo:
+            return memo[name]
+        if name in active:
+            raise ValueError("call cycle: " + " -> ".join(active[active.index(name):] + [name]))
+        active.append(name)
+        below = max((depth(callee) for callee in calls[name] if callee in frames), default=0)
+        active.pop()
+        memo[name] = frames[name] + 4 + below            # this frame and the return address its caller pushed
+        return memo[name]
+
+    rows = []
+    for name in order:
+        if name in frames:
+            continue
+        stack = None                                     # the stack an assembly function's calls run on
+        switch = funcs[name]["switch"]
+        if switch == private_top:
+            stack = "service"
+        elif name == "cs_mac_reset":
+            stack = "reset"
+        elif switch == 0xa000:
+            stack = "probe"
+        for root, pushed in funcs[name]["pushes"]:
+            if root in frames:
+                rows.append({"entry": name, "root": root, "bytes": pushed + depth(root),
+                             "budget": budgets.get(stack)})
+    return rows
 
 
 def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_probe=False):
@@ -103,6 +214,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
         elf, raw = work/"mac.elf", work/"mac.bin"
         run(native["gcc"], "-mcpu=68000", "-std=c99", "-Os", "-Wall", "-Wextra", "-Werror",
             "-ffreestanding", "-fno-builtin", "-fstack-usage", "-nostdlib", "-Wl,--build-id=none",
+            "-ffunction-sections", "-Wl,--gc-sections",
             "-Wl,-T,"+str(ROOT/LINKER_SCRIPT), *mac_flags, *(ROOT/s for s in mac_sources), "-o", elf)
         if run(native["nm"], "-u", elf).strip():
             raise ValueError("unresolved Mac import")
@@ -116,10 +228,17 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
                 if kind not in ("static", "dynamic,bounded"):
                     raise ValueError("unbounded Mac C stack frame: " + label)
                 frames[label.rsplit(":", 1)[-1]] = int(count)
+        # SPEC-0187: a function the linker discarded cannot run, so only functions in the image count against the stack.
+        frames = {name: count for name, count in frames.items() if name in symbols}
         work_begin, work_end = symbols["__mount_work_begin"], symbols["__mount_work_end"]
         mount_stack = symbols["__mount_stack_top"]
-        if not frames or sum(frames.values()) >= 0x4000-mount_stack:
-            raise ValueError("missing stack report or C frames exceed startup stack reservation")
+        if not frames:
+            raise ValueError("missing stack report")
+        depths = stack_depths(run(native["objdump"], "-d", "-z", elf), symbols, frames)
+        over = [row for row in depths if row["budget"] is not None and row["bytes"] > row["budget"]]
+        if over:
+            raise ValueError("C call depth exceeds its stack: " + ", ".join(
+                f'{row["entry"]} -> {row["root"]} {row["bytes"]} > {row["budget"]}' for row in over))
         image = raw.read_bytes()
         vectors = struct.unpack_from(">64I", image)
         service_pcs = {field: symbols[label] for field, label in (
@@ -132,6 +251,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             ("new_ptr_failure_pc", "cs_mac_new_ptr_failure"),
             ("new_handle_sys_clear_pc", "cs_mac_new_handle_sys_clear"),
             ("init_appl_zone_pc", "cs_mac_init_appl_zone"),
+            ("rdrvr_install_pc", "cs_mac_rdrvr_install"),
             ("mount_vol_pc", "cs_mac_mount_vol"),
             ("open_pc", "cs_mac_open"),
             ("open_resource_pc", "cs_mac_open_rf"),
@@ -158,6 +278,21 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             service_pcs["init_resources_return_pc"] = symbols["cs_mac_init_resources_return"]
             service_pcs["get_resource_pc"] = symbols["cs_mac_get_resource"]
             service_pcs["get_resource_return_pc"] = symbols["cs_mac_get_resource_return"]
+            service_pcs["release_resource_pc"] = symbols["cs_mac_release_resource"]
+            service_pcs["release_resource_return_pc"] = symbols["cs_mac_release_resource_return"]
+            service_pcs["detach_resource_pc"] = symbols["cs_mac_detach_resource"]
+            service_pcs["detach_resource_return_pc"] = symbols["cs_mac_detach_resource_return"]
+            service_pcs["compact_mem_pc"] = symbols["cs_mac_compact_mem"]
+            service_pcs["compact_mem_sys_pc"] = symbols["cs_mac_compact_mem_sys"]
+            service_pcs["get_file_info_pc"] = symbols["cs_mac_get_file_info"]
+            service_pcs["launch_pc"] = symbols["cs_mac_launch"]
+            service_pcs["flush_events_pc"] = symbols["cs_mac_flush_events"]
+            service_pcs["init_graf_pc"] = symbols["cs_mac_init_graf"]
+            service_pcs["init_windows_pc"] = symbols["cs_mac_init_windows"]
+            service_pcs["more_masters_pc"] = symbols["cs_mac_more_masters"]
+            service_pcs["info_scrap_pc"] = symbols["cs_mac_info_scrap"]
+            service_pcs["zero_scrap_pc"] = symbols["cs_mac_zero_scrap"]
+            service_pcs["load_seg_pc"] = symbols["cs_mac_load_seg"]
             service_pcs["get_resource_publish_pc"] = symbols["cs_mac_get_resource_publish"]
             service_pcs["init_fonts_pc"] = symbols["cs_mac_init_fonts"]
             service_pcs["init_fonts_return_pc"] = symbols["cs_mac_init_fonts_return"]
@@ -173,7 +308,8 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             any(addr & 1 or not 0x400104 <= addr < symbols["__rom_code_end"]
                 for addr in (*vectors[1:], *service_pcs.values())) or
             (work_begin, work_end, mount_stack) != (0x2000, 0x2800, 0x2c00) or
-            not 0xb00 <= symbols["__data_start"] <= symbols["__bss_end"] <= work_begin <= vectors[0] <= 0x7800):
+            not 0xb00 <= symbols["__data_start"] <= symbols["__bss_end"] <= work_begin <= vectors[0] <= 0x7800 or
+            not symbols["__data_end"] >= 0xbac):    # MBarHeight ($BAA) is the guest's (SPEC-0174)
             raise ValueError("Mac ROM vectors or linked layout differ")
         (result/ROM).write_bytes(image.ljust(65536, b"\xff"))
         start = symbols["cs_mac_screen_size"] - 0x400000
@@ -202,7 +338,7 @@ def build(m68k_bin, tool, assembler, output, *, screen_probe=False, resource_pro
             ("get_resource_publish_pc", "cs_pc286_publish_get_resource_"),
             ("init_fonts_pc", "cs_pc286_init_fonts_"),
             ("sys_error_pc", "cs_pc286_sys_error_")]
-        step_symbol = "cs_s1_banked_fork_step_" if resource_probe else "cs_s1_banked_init_appl_zone_step_"
+        step_symbol = "cs_s1_banked_fork_step_" if resource_probe else "cs_s1_banked_get_file_info_step_"
         for field, name in (("startup_step_pc", step_symbol), *resource_pcs,
                             ("open_pc", "cs_pc286_startup_open_"),
                             ("open_not_found_pc", "cs_pc286_open_not_found_"),

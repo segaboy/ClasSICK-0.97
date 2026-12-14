@@ -95,7 +95,7 @@
 
     .section .exhausted,"ax"
     begin
-    move.l #0x5f80,%d0             /* Exhaust the startup system zone. */
+    move.l #0x3580,%d0             /* Exhaust the startup system zone (SPEC-0179: $4080 to $7600). */
     .word 0xa51e
     move.l %a0,(%a4)+
     movea.l #0x9300,%a0

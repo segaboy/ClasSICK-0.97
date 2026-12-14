@@ -45,4 +45,9 @@ cs_mfsv_result cs_startup_resource_map_open_entry(const cs_mfsv_volume *volume,
  * following it. The port preflights all guest spans before publishing either. */
 cs_mfsv_result cs_startup_map_plan(cs_startup_heap *heap, const cs_startup_resource_map *info,
     uint16_t reference, uint8_t *map, size_t capacity, uint32_t *handle);
+/* The same plan for a launched application's own file: resources flagged resPreload stay valid, because the caller
+ * loads them immediately after opening (SPEC-0169 L10). Indirect references (resSysRef) are still refused. */
+#define CS_MAP_PLAN_PRELOAD 1u
+cs_mfsv_result cs_startup_map_plan_flags(cs_startup_heap *heap, const cs_startup_resource_map *info,
+    uint16_t reference, uint8_t *map, size_t capacity, uint32_t *handle, unsigned flags);
 #endif

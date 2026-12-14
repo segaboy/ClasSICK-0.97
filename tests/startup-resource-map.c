@@ -161,10 +161,10 @@ static int map_plan(void)
         CHECK(!memcmp(before,altered,sizeof before) && handle==0xfeedbeef);
         CHECK(!memcmp(&heap,&original,sizeof heap));
     }
-    heap.system_next=CS_STARTUP_APP_ZONE-4;
+    heap.system_next=CS_STARTUP_SYS_LIMIT-4;
     memcpy(before,raw,sizeof before);
     CHECK(cs_startup_map_plan(&heap,&info,2,raw,sizeof raw,&handle)==CS_MFSV_CAPACITY);
-    CHECK(heap.system_next==CS_STARTUP_APP_ZONE-4 && !memcmp(before,raw,sizeof raw));
+    CHECK(heap.system_next==CS_STARTUP_SYS_LIMIT-4 && !memcmp(before,raw,sizeof raw));
     heap=original;
     CHECK(cs_startup_map_plan(&heap,&info,2,raw,sizeof raw,&handle)==CS_MFSV_OK);
     CHECK(handle==original.system_next && heap.system_next==handle+4+sizeof raw);

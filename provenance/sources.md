@@ -5385,3 +5385,71 @@ specifies the size argument, the handle and result registers, the SYS and CLEAR 
 
 The [published InitApplZone contract](records/SRC-0644-startup-init-appl-zone.md)
 specifies the procedure's effect on the application zone, its discarded blocks and its result register.
+
+## SRC-0645 - A04F: what is and is not published
+
+The [A04F source note](records/SRC-0645-startup-rdrvr-install.md)
+records that published trap-name lists give the word a name but no source this project may use documents its arguments, result or effects.
+
+## SRC-0646 - ReleaseResource published interface
+
+The [published ReleaseResource contract](records/SRC-0646-startup-release-resource.md)
+specifies the procedure's handle argument, its effect on the handle's master pointer and its result for a handle that is not a resource handle.
+
+## SRC-0647 - DetachResource published interface
+
+The [published DetachResource contract](records/SRC-0647-startup-detach-resource.md)
+specifies the procedure's handle argument, its effect on the resource map's handle field and its result for a handle that is not a resource handle.
+
+## SRC-0648 - CompactMem published interface
+
+The [published CompactMem contract](records/SRC-0648-startup-compact-mem.md)
+specifies the function's register interface, its effect on the heap zone and the system-zone flag.
+
+## SRC-0649 - GetFileInfo published interface
+
+The [published GetFileInfo contract](records/SRC-0649-startup-get-file-info.md)
+specifies the file parameter block's fields, the lookup rules for a name and the result codes.
+
+## SRC-0650 - Segment Loader published interface
+
+The [published Segment Manager contract](records/SRC-0650-segment-loader-layout.md)
+specifies segment 0, the segment header, the jump table entry states and the A5 world.
+
+## SRC-0651 - Launch published interface
+
+The [published Segment Manager and Memory Manager contract](records/SRC-0651-startup-launch.md)
+specifies the A5 world, the default stack allowance, the preload attribute and the launch parameter block.
+
+## SRC-0652 - FlushEvents published interface
+
+The [published Event Manager contract](records/SRC-0652-startup-flush-events.md)
+specifies the event mask and stop mask in D0 and the result in D0's low word.
+
+## SRC-0653 - LoadSeg published interface
+
+The [published Segment Manager contract](records/SRC-0653-startup-load-seg.md)
+specifies the unloaded entry, the conversion of a segment's entries to the loaded form and the stack at the routine.
+
+## SRC-0654 - InitGraf published interface
+
+The [published InitGraf contract](records/SRC-0654-startup-init-graf.md)
+specifies the globals, their order, sizes and initial settings and the pointer stored at A5, and records the published resource search order used for InitFonts after Launch.
+
+## SRC-0655 - InitWindows, MoreMasters, zone record and Scrap Manager published interfaces
+
+The [published Window Manager, Memory Manager and Scrap Manager contracts](records/SRC-0655-startup-init-windows.md)
+specify the Window Manager port and its globals, the master-pointer call and the zone record's fields, and the scrap information record and the two scrap calls.
+
+## SRC-0656 - SetApplLimit, DisposeHandle, TEInit, InitDialogs, InitAllPacks, GetCursor and SetCursor published interfaces
+
+The [published Memory Manager, TextEdit, Dialog Manager, Package Manager, Toolbox Utilities and QuickDraw contracts](records/SRC-0656-startup-event-frontier-services.md)
+specify the application limit and its minimum stack, the result for a NULL handle, the TextEdit scrap handle, the resume procedure global, the package load, the cursor resource call and the cursor record.
+
+## SRC-0657 - Event Manager, Window Manager port, QuickDraw port, region and text-setting published interfaces
+
+The [published Event Manager, Window Manager and QuickDraw contracts](records/SRC-0657-startup-event-port-frontier.md)
+specify the event record and the null event, the two event calls, the Window Manager port call, the GrafPort record and its initial values, the port calls, the empty and rectangular regions and the four text-setting calls.
+
+The [published bitmapped font record and CharWidth](records/SRC-0658-startup-font-record-published.md)
+specify the thirteen-word font header, the image, the location and offset/width tables, the missing glyph, the resource ID scheme and the CharWidth advance.

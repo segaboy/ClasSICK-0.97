@@ -114,6 +114,7 @@ int32_t cs_startup_open_data(cs_startup_data_fork *slot, const cs_mfsv_volume *v
     result = cs_mfsv_fork_validate(volume, candidate, CS_MFSV_DATA);
     if (result == CS_MFSV_FORMAT || result == CS_MFSV_CHAIN) return -60;
     if (result != CS_MFSV_OK) return -36;
+    slot->file_id = candidate->file_id;
     slot->start = candidate->data_start;
     slot->logical = candidate->data_logical;
     slot->physical = candidate->data_physical;
@@ -136,4 +137,48 @@ int32_t cs_startup_close_data(cs_startup_data_fork *slot, const cs_startup_fork_
     int32_t status = cs_startup_close_check(slot, resource, reference);
     if (!status) slot->reference = 0;
     return status;
+}
+
+static void put_long(uint8_t *at, uint32_t value)
+{
+    at[0] = (uint8_t)(value >> 24); at[1] = (uint8_t)(value >> 16);
+    at[2] = (uint8_t)(value >> 8); at[3] = (uint8_t)value;
+}
+
+static void put_word(uint8_t *at, uint16_t value)
+{
+    at[0] = (uint8_t)(value >> 8); at[1] = (uint8_t)value;
+}
+
+int32_t cs_startup_get_file_info(const cs_mfsv_volume *volume, cs_mfsv_workspace *scratch,
+    const uint8_t *name, unsigned length, int16_t vref, uint8_t version, int16_t index,
+    const cs_startup_fork_slot *resource, const cs_startup_data_fork *data, cs_mfs_entry *entry,
+    uint8_t out[CS_STARTUP_FILE_INFO_BYTES])
+{
+    if (index > 0) return CS_STARTUP_OPEN_DEFER;
+    int32_t status = cs_startup_file_name_status(name, length, version);
+    if (status) return status;
+    if (!volume || (vref != 0 && vref != 1 && vref != CS_STARTUP_VOLUME_REF)) return -35;
+    if (!scratch || !resource || !data || !entry || !out) return CS_STARTUP_OPEN_DEFER;
+    cs_mfsv_result result = cs_startup_find_resource_fork(volume, scratch, name, length, entry);
+    if (result == CS_MFSV_NOT_FOUND) return -43;
+    if (result == CS_MFSV_FORMAT || result == CS_MFSV_CHAIN) return -60;
+    if (result == CS_MFSV_UNAVAILABLE || result == CS_MFSV_ARGUMENT) return CS_STARTUP_OPEN_DEFER;
+    if (result != CS_MFSV_OK) return -36;
+    if ((resource->reference && resource->entry.file_id == entry->file_id) ||
+        (data->reference && data->file_id == entry->file_id))
+        return CS_STARTUP_OPEN_DEFER;
+    out[0] = (uint8_t)(entry->flags & 1u);   /* ioFlAttrib: the locked bit; no fork of this file is open */
+    out[1] = 0;                              /* ioFlVersNum: unused, and the lookup matched version 0 */
+    for (unsigned i = 0; i < 16; ++i) out[2 + i] = entry->finder[i];
+    put_long(out + 18, entry->file_id);
+    put_word(out + 22, entry->data_start);
+    put_long(out + 24, entry->data_logical);
+    put_long(out + 28, entry->data_physical);
+    put_word(out + 32, entry->resource_start);
+    put_long(out + 34, entry->resource_logical);
+    put_long(out + 38, entry->resource_physical);
+    put_long(out + 42, entry->created);
+    put_long(out + 46, entry->modified);
+    return 0;
 }

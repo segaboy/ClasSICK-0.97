@@ -22,14 +22,14 @@ SOURCE = build.ROOT / "tests/startup-init-appl-zone.S"
 SECTIONS = ("reset", "limit", "patch", "independent", "service")
 D1, A1 = 0x2468ace0, 0x9b00
 STEPS = 1  # startup_step_pc visits between the NewHandle and InitApplZone callbacks (calibrated on the selected disk)
-APP_FIRST, SYS_FIRST, APP_LIMIT, SYS_LIMIT, HEAP_END, MEMFULL = 0x10080, 0xa080, 0x1a700, 0x10000, 0x1a700, 0xff94
-Z_APP, Z_SYS, SENTINEL, A0_SENTINEL = 0x10000, 0xa000, 0x5a5a0000, 0x9a00
+APP_FIRST, SYS_FIRST, APP_LIMIT, SYS_LIMIT, HEAP_END, MEMFULL = 0xa080, 0x4080, 0x1a700, 0x7600, 0x1a700, 0xff94
+Z_APP, Z_SYS, SENTINEL, A0_SENTINEL = 0xa000, 0x4000, 0x5a5a0000, 0x9a00
 # name: calls. ("p", trap word, size) allocates, ("init",) is InitApplZone, ("zone", v) and ("limit", v) are direct
 # stores to TheZone and ApplLimit (no record), ("hook",) is InitApplZone answered by a RAM routine.
 CASES = {
     "reset": [("p", 0xa11e, 0x10), ("p", 0xa122, 0x20), ("p", 0xa51e, 0x18), ("zone", Z_SYS), ("p", 0xa11e, 8),
               ("p", 0xa11e, 0x7fffffff), ("init",), ("p", 0xa11e, 0x10), ("p", 0xa51e, 4)],
-    "limit": [("limit", 0x10100), ("p", 0xa11e, 0x40), ("init",), ("p", 0xa11e, 0x80), ("p", 0xa11e, 2), ("init",),
+    "limit": [("limit", 0xa100), ("p", 0xa11e, 0x40), ("init",), ("p", 0xa11e, 0x80), ("p", 0xa11e, 2), ("init",),
               ("p", 0xa11e, 0x80), ("init",), ("init",)],
     "patch": [("p", 0xa11e, 0x10), ("hook",), ("p", 0xa11e, 0x10)],
     "independent": [("p", 0xa11e, 8), ("init",), ("p", 0xa11e, 8)],
