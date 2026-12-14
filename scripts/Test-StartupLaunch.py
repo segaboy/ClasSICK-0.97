@@ -58,6 +58,10 @@ FONT_CASES = {
 }
 for case, variant in FONT_CASES.items():
     CASES[case] = ("launch", variant in (None, "DEFAULT_SIZE"), case)
+TE_CASES = {"te-distinct": None, "te-shared": "TE_SAME", "te-odd": "TE_ODD",
+            "te-full": "TE_FULL", "te-bad-font": None, "te-absent": None}
+for case in TE_CASES:
+    CASES[case] = ("launch", case in ("te-distinct", "te-shared"), case)
 ICON = bytes(0xc0 + i for i in range(8))
 FONT = bytes(0x30 + i for i in range(24))      # an authored stand-in payload for the system font resource
 APPFONT = bytes(0x70 + i for i in range(24))   # the application's own 'FONT' 12 in the chain case: different bytes
@@ -92,15 +96,15 @@ def section_bytes(tools, tmp, section, marker, define=None):
     return data
 
 
-def multi_fork(app, seg2, font=False):
+def multi_fork(app, seg2, font=False, *, font_id=12, font_data=FONT):
     """The resource fork of the second application: CODE 0 (four rows: segment 1 once, segment 2 twice at routine
     offsets 0 and 0x40, and segment 3, which the file does not hold), CODE 1 and CODE 2 behind their 4-byte segment
     headers (first row at byte 0 for one row, at byte 8 for two) and the preload ICON, in a map of 94 bytes; with
-    `font` also a 'FONT' resource, ID 12, of the authored stand-in bytes, in a map of 114 bytes."""
+    `font` also an authored 'FONT' resource in a map of 114 bytes."""
     rows = [(0, 1), (0, 2), (SEG2_ROUTINE, 2), (0, 3)]
     code0 = struct.pack(">4I", ABOVE2, BELOW, 32, 32) + b"".join(struct.pack(">HHHH", o, 0x3f3c, n, 0xa9f0) for o, n in rows)
     code1, code2 = struct.pack(">HH", 0, 1) + app, struct.pack(">HH", 8, 2) + seg2
-    payloads = [code0, code1, code2, ICON] + ([FONT] if font else [])
+    payloads = [code0, code1, code2, ICON] + ([font_data] if font else [])
     data, offsets = b"", []
     for payload in payloads:
         offsets.append(len(data))
@@ -115,7 +119,7 @@ def multi_fork(app, seg2, font=False):
     m[38:42] = b"ICON"; struct.pack_into(">HH", m, 42, 0, first + 36 - 28)
     if font:
         m[46:50] = b"FONT"; struct.pack_into(">HH", m, 50, 0, first + 48 - 28)
-    records = [(0, 0, 0), (1, 0, 1), (2, 0, 2), (128, 4, 3)] + ([(12, 0, 4)] if font else [])
+    records = [(0, 0, 0), (1, 0, 1), (2, 0, 2), (128, 4, 3)] + ([(font_id, 0, 4)] if font else [])
     for n, (ident, attributes, which) in enumerate(records):
         at = first + 12 * n
         struct.pack_into(">hH", m, at, ident, 0xffff)
@@ -259,15 +263,16 @@ def case_forks(tools, tmp):
     system = resource_map([(b"FONT", [(396, 0, width_font(4, 7))])])
     for name, variant in FONT_CASES.items():
         app = section_bytes(tools, tmp, ".app11", b"ENDD", variant)
-        fork, code1, code2 = multi_fork(app, seg2)
-        if name == "width-override":
-            # Same family and size in both maps. Only the application returns 6 and 9.
-            rows = [(0, 1), (0, 2), (SEG2_ROUTINE, 2), (0, 3)]
-            code0 = struct.pack(">4I", ABOVE2, BELOW, 32, 32) + b"".join(
-                struct.pack(">HHHH", offset, 0x3f3c, number, 0xa9f0) for offset, number in rows)
-            fork = resource_map([(b"CODE", [(0, 0, code0), (1, 0, code1), (2, 0, code2)]),
-                                 (b"ICON", [(128, 4, ICON)]), (b"FONT", [(396, 0, width_font(6, 9))])])
-        forks[name] = fork, code1, code2, system
+        forks[name] = (*multi_fork(app, seg2, name == "width-override", font_id=396, font_data=width_font(6, 9)), system)
+    for name, variant in TE_CASES.items():
+        app = section_bytes(tools, tmp, ".app12", b"ENDE", variant)
+        # A nonzero leading distinguishes baseline spacing from image height.
+        data = bytearray(width_font(4, 7))
+        struct.pack_into(">H", data, 22, 3)
+        if name == "te-bad-font":
+            data = data[:18]
+        ident = 397 if name == "te-absent" else 396
+        forks[name] = (*multi_fork(app, seg2), resource_map([(b"FONT", [(ident, 0, bytes(data))])]))
     return forks
 
 
@@ -880,6 +885,34 @@ def check_font(name, ranges, code1):
         raise ValueError(f"{name}: refusal changed result, ResErr or transcript")
 
 
+def check_te_new(name, ranges, code1):
+    trace, transcript, port, error, slot, rects, *extra = ranges
+    sp, after, handle, rec, text_data = struct.unpack_from(">5I", transcript)
+    layout = multi_layout(code1, None)
+    if (sp != layout["sp"] or trace[1] or port != transcript[32:140] or
+            rects != struct.pack(">8h", -4, 5, 64, 128, 8, 10, 32, 112)):
+        raise ValueError(f"{name}: invalid frame, port or input rectangles")
+    if not CASES[name][1]:
+        if trace[0] != 0x5a or slot != bytes.fromhex("6bb60ee0") or error != bytes.fromhex("7d13") or any(transcript[4:20]):
+            raise ValueError(f"{name}: refusal changed result, ResErr or transcript")
+        if name == "te-full":
+            first, width = struct.unpack_from(">IH", transcript, 20)
+            at = first - layout["block2"]
+            if width != 4 or at < 0 or extra[0][at:at+4] != bytes.fromhex("51e17a11"):
+                raise ValueError("partial TENew allocation overwrote the first master pointer")
+        return
+    if (trace[0] != 0xac or after != sp or error != bytes(2) or handle & 1 or
+            not layout["block2"] <= handle < sp - STACK - 107 or rec != handle + 4 or text_data != rec + 102):
+        raise ValueError(f"{name}: bad result handle, text block, stack, guard or ResErr")
+    want = bytearray(98)
+    want[:16] = rects[:8] * 2 if name == "te-shared" else rects
+    struct.pack_into(">HH", want, 24, 5, 1)
+    struct.pack_into(">I", want, 62, rec + 98)
+    struct.pack_into(">HBBHHI", want, 74, 3, 0, 0, 2, 12, 0x9c00)
+    if transcript[144:242] != want:
+        raise ValueError(f"{name}: wrong empty edit record")
+
+
 def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     pc = machine == "pc286"
     _, runs, kind = CASES[name]
@@ -891,7 +924,15 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     mac_runs = runs and not pc
     opts += ["--until", f"{base + GUARD}:1:172"] if mac_runs else (
         ["--until-post", "0xd2"] if pc else ["--until-pc", str(layout["startup_stop_pc"])])
-    if name in FONT_CASES:
+    if name in TE_CASES:
+        opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
+        if not pc:
+            positions = multi_layout(code1, None)
+            opts += ["--inspect", "0x9700:242", "--inspect", "0x9c00:108", "--inspect", "0xa60:2",
+                     "--inspect", f"{positions['sp'] - 4}:4", "--inspect", "0x9d00:16"]
+            if name == "te-full":
+                opts += ["--inspect", f"{positions['block2']}:256"]
+    elif name in FONT_CASES:
         opts += ["--inspect", f"{base + MTRACE}:{MBYTES}"]
         if not pc:
             slot = multi_layout(code1, None)["sp"] - 2
@@ -929,7 +970,9 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
     seen = ranges[0]
     if row["status"] != "condition_met" or (not mac_runs and pc and row["post"] != 0xd2):
         raise ValueError(f"{machine}/{name}: wrong terminal ({row['status']})")
-    if name in FONT_CASES and not pc:
+    if name in TE_CASES and not pc:
+        check_te_new(name, ranges, code1)
+    elif name in FONT_CASES and not pc:
         check_font(name, ranges, code1)
     elif wm and not pc:
         check_windows(machine, name, seen, ranges, code1)
@@ -949,7 +992,7 @@ def authored(exe, machine, runtime, floppy, layout, name, code1, code2=None):
         check_graf(machine, name, seen, ranges[1], ranges[2], ranges[3], code1)
     elif multi and not pc:
         check_multi(machine, name, seen, ranges[1], ranges[2], code1, code2)
-    elif multi or graf or wm or mm or sc or ch or al or cu or qp or name in FONT_CASES:
+    elif multi or graf or wm or mm or sc or ch or al or cu or qp or name in FONT_CASES or name in TE_CASES:
         if seen[0] != 0x5a or seen[1] or any(seen[2:]):
             raise ValueError(f"{machine}/{name}: a refused launch left a trace: {seen.hex()}")
     elif mac_runs:
@@ -963,7 +1006,7 @@ def sequence(exe, runtime, disk, layout):
     """Observe two overlapping windows of at most 32 linked ROM addresses.
 
     Require the complete sequence. Matching partial runs cannot prove that the Finder
-    reached CharWidth. Read only the decoded trap word in our own Line-A gateway.
+    returned from TENew. Read only the decoded trap word in our own Line-A gateway.
     """
     head = ["sys_error_pc", "sys_error_return_pc", "line_a_pc", "open_pc", "close_pc", "new_handle_sys_clear_pc",
             "init_appl_zone_pc", "rdrvr_install_pc", "release_resource_pc", "get_resource_pc", "detach_resource_pc",
@@ -974,7 +1017,8 @@ def sequence(exe, runtime, disk, layout):
             "get_resource_return_pc", "line_a_pc", "info_scrap_pc", "line_a_pc", "load_seg_pc",
             "te_init_pc", "get_cursor_pc", "set_cursor_pc", "show_cursor_pc", "get_next_event_pc",
             "get_wmgr_port_pc", "open_port_pc", "new_rgn_pc", "rect_rgn_pc", "text_font_pc",
-            "char_width_pc", "char_width_return_pc", "line_a_pc", "selector_pc"]
+            "char_width_pc", "char_width_return_pc", "line_a_pc", "te_new_pc", "te_new_return_pc",
+            "line_a_pc", "selector_pc"]
     layout = dict(layout, selector_pc=ir.service_checkpoint(runtime, layout))
 
     def observe(names):

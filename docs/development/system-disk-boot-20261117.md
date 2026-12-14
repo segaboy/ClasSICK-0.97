@@ -9,7 +9,10 @@ ROM coverage and other-disk results must not be inferred from those probes.
 
 ## December 14 Windows qualification
 
-The [CharWidth receipt](system-disk-charwidth-20261214.md) records three
+After [TENew](system-disk-te-new-20261214.md), the Mac reached InitMenus
+three times. The installed 286 still refused Launch. Neither completed boot.
+
+The earlier [CharWidth receipt](system-disk-charwidth-20261214.md) records three
 selected-disk trials per target. The Mac returned from CharWidth and
 asked for `$A9D2`. The installed 286 refused Launch. Neither completed boot.
 

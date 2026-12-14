@@ -5453,3 +5453,8 @@ specify the event record and the null event, the two event calls, the Window Man
 
 The [published bitmapped font record and CharWidth](records/SRC-0658-startup-font-record-published.md)
 specify the thirteen-word font header, the image, the location and offset/width tables, the missing glyph, the resource ID scheme and the CharWidth advance.
+
+## SRC-0659 - TextEdit record creation
+
+The [published TENew interface and edit record](records/SRC-0659-startup-te-new.md)
+describe the rectangles, port, text handle and initial monostyled state.

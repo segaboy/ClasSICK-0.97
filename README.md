@@ -2,10 +2,11 @@
 
 ## Current System Disk result
 
-On December 14, three Windows BootHush trials per target reached the
-same stops. The Mac returned from `CharWidth` and requested `$A9D2`.
-The installed 286 stopped at `Launch`. Neither completed startup.
-[Windows qualification](docs/development/system-disk-charwidth-20261214.md).
+On December 14 the Mac returned from `TENew` and requested `InitMenus`
+in three Windows BootHush trials. The installed 286 stopped at `Launch`
+in all three trials. Neither completed startup.
+[TENew results](docs/development/system-disk-te-new-20261214.md) and
+[CharWidth qualification](docs/development/system-disk-charwidth-20261214.md).
 
 ## Earlier milestones
 

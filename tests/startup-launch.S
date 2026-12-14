@@ -624,6 +624,63 @@
 3:  bra.s 3b
     .long 0x454e4444
 
+    /* SPEC-0194. Supply our own rectangles and keep a pre-call port snapshot.
+       Copy the two master pointers and the entire empty record on return. */
+    .section .app12,"ax"
+    pea -4(%a5)
+    .word 0xa86e                /* InitGraf */
+    .word 0xa9cc                /* TEInit */
+    pea 0x9c00
+    .word 0xa86f                /* OpenPort */
+    move.w #3,-(%sp)
+    .word 0xa887                /* TextFont */
+    move.w #2,-(%sp)
+    .word 0xa889                /* TextMode */
+    move.w #12,-(%sp)
+    .word 0xa88a                /* TextSize */
+    move.l #0xfffc0005,0x9d00
+    move.l #0x00400080,0x9d04
+    move.l #0x0008000a,0x9d08
+    move.l #0x00200070,0x9d0c
+#ifdef TE_FULL
+    /* Cache the font and leave space for only the first handle. */
+    width_sample 0x20,0x9718
+    moveq #2,%d0
+    .word 0xa11e                /* NewPtr */
+    addq.l #2,%a0
+    move.l %a0,0x9714
+    move.l #0x51e17a11,(%a0)
+    lea 102(%a0),%a0
+    move.l %a0,0x130
+#endif
+    movea.l #0x9c00,%a0
+    movea.l #0x9720,%a1
+    copy_bytes 108
+    move.w #0x7d13,0xa60
+    move.l %sp,0x9700
+    move.l #0x6bb60ee0,-(%sp)
+    pea 0x9d00
+#ifdef TE_SAME
+    pea 0x9d00
+#elif defined(TE_ODD)
+    pea 0x9d09
+#else
+    pea 0x9d08
+#endif
+    .word 0xa9d2                /* TENew */
+    movea.l (%sp)+,%a0
+    move.l %sp,0x9704
+    move.l %a0,0x9708
+    movea.l (%a0),%a0
+    move.l %a0,0x970c
+    movea.l 62(%a0),%a1
+    move.l (%a1),0x9710
+    movea.l #0x9790,%a1
+    copy_bytes 98
+    move.b #0xac,0x91f0
+3:  bra.s 3b
+    .long 0x454e4445
+
     .section .seg2,"ax"
     move.w %sr,0x92a0
     movem.l %d0-%d7/%a0-%a4/%a6,0x9200

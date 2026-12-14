@@ -74,6 +74,7 @@ extern void cs_mac_more_masters(void);
 extern void cs_mac_set_appl_limit(void);
 extern void cs_mac_dispos_handle(void);
 extern void cs_mac_te_init(void);
+extern void cs_mac_te_new(void);
 extern void cs_mac_init_dialogs(void);
 extern void cs_mac_init_all_packs(void);
 extern void cs_mac_get_cursor(void);
@@ -159,6 +160,7 @@ uint32_t cs_mac_trap_target(uint32_t word)
     int info_scrap = word == 0xa9f9u;
     int zero_scrap = word == 0xa9fcu;
     int te_init = word == 0xa9ccu;
+    int te_new = word == 0xa9d2u;
     int init_dialogs = word == 0xa97bu;
     int init_all_packs = word == 0xa9e6u;
     int get_cursor = word == 0xa9b9u;
@@ -177,7 +179,10 @@ uint32_t cs_mac_trap_target(uint32_t word)
     int text_size = word == 0xa88au;
     int char_width = word == 0xa88du;
     int toolbox = init_resources || get_resource || release_resource || detach_resource || init_fonts || sys_error ||
-        launch || load_seg || init_graf || init_windows || info_scrap || zero_scrap || te_init || init_dialogs || init_all_packs || get_cursor || set_cursor || event || get_wmgr_port || open_port || set_port || get_port || new_rgn || rect_rgn || set_rect_rgn || text_font || text_face || text_mode || text_size || char_width;
+        launch || load_seg || init_graf || init_windows || info_scrap || zero_scrap || te_init || te_new ||
+        init_dialogs || init_all_packs || get_cursor || set_cursor || event || get_wmgr_port || open_port ||
+        set_port || get_port || new_rgn || rect_rgn || set_rect_rgn || text_font || text_face || text_mode ||
+        text_size || char_width;
     if(((word&0xfe00u)!=0xa000u && !new_ptr && !new_handle && !compact_mem && !cursor && !toolbox) ||
         cs_trap_get(&phase.traps,(uint16_t)(word & (toolbox ? 0x1ffu : 0xffu)),&target)!=CS_TRAP_OK)
         return 0;
@@ -207,6 +212,8 @@ uint32_t cs_mac_trap_target(uint32_t word)
         return zero_scrap ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_te_init)
         return te_init ? target : 0;
+    if (target == (uint32_t)(uintptr_t)cs_mac_te_new)
+        return te_new ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_init_dialogs)
         return init_dialogs ? target : 0;
     if (target == (uint32_t)(uintptr_t)cs_mac_init_all_packs)
@@ -1279,34 +1286,112 @@ uint32_t cs_mac_text_size_request(uint32_t stack) { return text_port_request(sta
 static volatile uint32_t font_handle __attribute__((section(".map_work"), aligned(2)));
 volatile uint32_t cs_mac_font_wanted __attribute__((section(".map_work"), aligned(2)));
 
+static const uint8_t *port_font(uint32_t frame, uint32_t bytes, uint32_t port, cs_font_header *header)
+{
+    const unsigned number = guest_word(GUEST(port + 68u));
+    if (number == 1u || GUEST(port + 70u)[0] || guest_long(GUEST(port + 76u))) return 0;
+    const uint32_t id = cs_font_resource_id(number, guest_word(GUEST(port + 74u)));
+    cs_mac_font_wanted = id;
+    if (!id) return 0;
+    const int chain = !resource_context(frame, bytes);
+    if (chain && !resource_chain_context(frame, bytes)) return 0;
+    font_handle = 0;
+    if (!load_resource(frame, bytes, guest_long(GUEST(frame)), FONT_TYPE, (int16_t)id,
+                       (uint32_t)(uintptr_t)&font_handle, chain) || !font_handle)
+        return 0;
+    const uint8_t *record = (const uint8_t *)(uintptr_t)(guest_long(GUEST(font_handle)) & 0x00ffffffu);
+    return cs_font_parse(record, chain_plan.length, header) == CS_FONT_OK ? record : 0;
+}
+
 uint32_t cs_mac_char_width_request(uint32_t stack)
 {
     uint32_t frame = file_parameter(stack, CHAR_WIDTH_FRAME_BYTES, 0, 0), cell = port_cell();
     if (!cell || !frame || !caller_pc_ok(guest_long(GUEST(frame)))) return 0;
     uint32_t port = file_parameter(guest_long(GUEST(cell)), CS_QD_PORT_BYTES, frame, frame + CHAR_WIDTH_FRAME_BYTES);
     if (!port) return 0;
-    const unsigned number = guest_word(GUEST(port + 68u));
-    if (number == 1u || GUEST(port + 70u)[0] || guest_long(GUEST(port + 76u))) return 0;
-    const uint32_t id = cs_font_resource_id(number, guest_word(GUEST(port + 74u)));
-    cs_mac_font_wanted = id;
-    if (!id) return 0;
-    const int chain = !resource_context(frame, CHAR_WIDTH_FRAME_BYTES);
-    if (chain && !resource_chain_context(frame, CHAR_WIDTH_FRAME_BYTES)) return 0;
     const uint16_t error = cs_mac_resource_error;
-    font_handle = 0;
-    if (!load_resource(frame, CHAR_WIDTH_FRAME_BYTES, guest_long(GUEST(frame)), FONT_TYPE, (int16_t)id,
-                       (uint32_t)(uintptr_t)&font_handle, chain) || !font_handle) {
-        cs_mac_resource_error = error;                 /* an absent size is a refusal, not an error the caller sees */
-        return 0;
-    }
-    const uint8_t *record = (const uint8_t *)(uintptr_t)(guest_long(GUEST(font_handle)) & 0x00ffffffu);
     cs_font_header header;
     unsigned width;
-    if (cs_font_parse(record, chain_plan.length, &header) != CS_FONT_OK ||
-        cs_font_glyph_width(&header, record, guest_word(GUEST(frame + 4u)) & 0xffu, &width) != CS_FONT_OK)
+    const uint8_t *record = port_font(frame, CHAR_WIDTH_FRAME_BYTES, port, &header);
+    if (!record || cs_font_glyph_width(&header, record, guest_word(GUEST(frame + 4u)) & 0xffu, &width) != CS_FONT_OK) {
+        cs_mac_resource_error = error;
         return 0;
+    }
     put_guest_word(GUEST(frame + 6u), (uint16_t)width);
     return 1;
+}
+
+/* TENew (SPEC-0194). The same Rect may serve both roles. Keep inputs out of
+ * either free interval, including space that the font lookup might consume. */
+#define TE_NEW_FRAME_BYTES 16u
+#define TE_EMPTY_BYTES 98u
+static uint32_t te_input(uint32_t logical, unsigned size, uint32_t frame)
+{
+    uint32_t at = file_parameter(logical, size, frame, frame + TE_NEW_FRAME_BYTES);
+    if (!at || overlaps(at, at + size, heap.system_next, CS_STARTUP_SYS_LIMIT) ||
+        overlaps(at, at + size, heap.application_next, cs_mac_application_limit)) return 0;
+    return at;
+}
+
+static uint32_t te_handle(cs_startup_heap *next, uint32_t size)
+{
+    cs_mm_reply reply;
+    if (!cs_startup_new_handle(next, cs_mac_current_zone, cs_mac_application_limit, 0xa122u, size, &reply)
+        || reply.code != CS_MM_NO_ERROR) return 0;
+    return reply.value;
+}
+
+uint32_t cs_mac_te_new_request(uint32_t stack)
+{
+    uint32_t frame = file_parameter(stack, TE_NEW_FRAME_BYTES, 0, 0), cell = port_cell();
+    if (!cell || !frame || !cs_mac_te_scrap_handle) return 0;
+    uint32_t pc = guest_long(GUEST(frame));
+    if (!caller_pc_ok(pc)) return 0;
+    uint32_t port = te_input(guest_long(GUEST(cell)), CS_QD_PORT_BYTES, frame);
+    uint32_t view = te_input(guest_long(GUEST(frame + 4u)), 8u, frame);
+    uint32_t dest = te_input(guest_long(GUEST(frame + 8u)), 8u, frame);
+    if (!port || !view || !dest) return 0;
+
+    const uint16_t error = cs_mac_resource_error;
+    cs_font_header font;
+    if (!port_font(frame, TE_NEW_FRAME_BYTES, port, &font)) goto refuse;
+    int32_t height = (int32_t)font.ascent + font.descent + font.leading;
+    if (height <= 0 || height > INT16_MAX || font.ascent <= 0) goto refuse;
+
+    /* Plan both blocks after any font load. No guest handle is written until
+     * both allocations and all live-range checks have succeeded. */
+    cs_startup_heap next = heap;
+    uint32_t edit = te_handle(&next, TE_EMPTY_BYTES);
+    if (!edit) goto refuse;
+    uint32_t text = te_handle(&next, 0);
+    if (!text) goto refuse;
+    uint32_t end = cs_mac_current_zone == CS_STARTUP_SYS_ZONE ? next.system_next : next.application_next;
+    if (overlaps(edit, end, frame, frame + TE_NEW_FRAME_BYTES) ||
+        (pc < 0x400000u && overlaps(edit, end, pc & 0x1ffffu, (pc & 0x1ffffu) + 2u))) goto refuse;
+
+    volatile uint8_t *rec = GUEST(edit + CS_STARTUP_HANDLE_MASTER_BYTES);
+    for (unsigned i = 0; i < TE_EMPTY_BYTES; ++i) rec[i] = 0;
+    for (unsigned i = 0; i < 8u; ++i) {
+        rec[i] = GUEST(dest)[i];
+        rec[8u + i] = GUEST(view)[i];
+    }
+    put_guest_word(rec + 24, (uint16_t)height);
+    put_guest_word(rec + 26, (uint16_t)font.ascent);
+    put_guest_long(rec + 62, text);
+    put_guest_word(rec + 74, guest_word(GUEST(port + 68u)));
+    rec[76] = GUEST(port + 70u)[0];
+    put_guest_word(rec + 78, guest_word(GUEST(port + 72u)));
+    put_guest_word(rec + 80, guest_word(GUEST(port + 74u)));
+    put_guest_long(rec + 82, port);
+    put_guest_long(GUEST(text), text + CS_STARTUP_HANDLE_MASTER_BYTES);
+    put_guest_long(GUEST(edit), edit + CS_STARTUP_HANDLE_MASTER_BYTES);
+    heap = next;
+    cs_mac_memory_error = 0;
+    put_guest_long(GUEST(frame + 12u), edit);
+    return 1;
+refuse:
+    cs_mac_resource_error = error;
+    return 0;
 }
 
 /* GetWMgrPort ($A910, SPEC-0189): PROCEDURE GetWMgrPort(VAR wPort: GrafPtr). Frame at the original SP: the return address
@@ -1432,6 +1517,7 @@ int cs_mac_load_startup_disk(void)
         cs_trap_set(&phase.traps,0x1f9,(uint32_t)(uintptr_t)cs_mac_info_scrap)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1fc,(uint32_t)(uintptr_t)cs_mac_zero_scrap)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1cc,(uint32_t)(uintptr_t)cs_mac_te_init)==CS_TRAP_OK &&
+        cs_trap_set(&phase.traps,0x1d2,(uint32_t)(uintptr_t)cs_mac_te_new)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x17b,(uint32_t)(uintptr_t)cs_mac_init_dialogs)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1e6,(uint32_t)(uintptr_t)cs_mac_init_all_packs)==CS_TRAP_OK &&
         cs_trap_set(&phase.traps,0x1b9,(uint32_t)(uintptr_t)cs_mac_get_cursor)==CS_TRAP_OK &&

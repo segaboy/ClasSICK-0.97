@@ -424,6 +424,7 @@ cs_mac_new_rgn:
     procedure_arguments cs_mac_text_mode, cs_mac_text_mode_request, 2
     procedure_arguments cs_mac_text_size, cs_mac_text_size_request, 2
     procedure_arguments cs_mac_char_width, cs_mac_char_width_request, 2
+    procedure_arguments cs_mac_te_new, cs_mac_te_new_request, 8
 
     /* InitDialogs (SPEC-0183): PROCEDURE InitDialogs(resumeProc: ProcPtr). Stack at entry: return PC, then the resume
        procedure. Same private stack and interrupt mask as GetResource; the C request stores ResumeProc, or refuses and
