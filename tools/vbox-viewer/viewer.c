@@ -7,15 +7,16 @@
 #include <string.h>
 #include <wchar.h>
 #include "motion.h"
+#include "event-file.h"
 #include "viewer-target.h"
 static HWND window;
-static FILE *events;
+static HANDLE events=INVALID_HANDLE_VALUE;
 static unsigned char *frame,*staging;
 static cs_view_motion motion;
 static unsigned event_seq;
 static uint32_t frame_seq;
 static ULONGLONG began,fresh;
-static int failed,releasing,closing,last_guard=-1;
+static int failed,releasing,closing,last_guard=-1,swap_buttons;
 static const wchar_t klass[]=L"ClasSICKDiagnosticViewer1";
 static int desktop_ok(void)
 {
@@ -30,11 +31,13 @@ static void fail(void)
 {failed=1;if(window&&!closing)PostMessageW(window,WM_CLOSE,0,0);}
 static void emit(int kind,const cs_view_event *e)
 {
+    char line[192];int count;
     if(kind<=0)return;
-    if(!events || event_seq>=4096 || (event_seq==4095 && (kind!=2 || e->buttons))) {fail();return;}
+    if(events==INVALID_HANDLE_VALUE || event_seq>=4096 || (event_seq==4095 && (kind!=2 || e->buttons))) {fail();return;}
     ++event_seq;
-    if(fprintf(events,"{\"seq\":%u,\"tick_ms\":%llu,\"kind\":%d,\"dx\":%d,\"dy\":%d,\"buttons\":%d}\n",
-        event_seq,(unsigned long long)GetTickCount64(),kind,e->dx,e->dy,e->buttons)<0 || fflush(events))fail();
+    count=snprintf(line,sizeof line,"{\"seq\":%u,\"tick_ms\":%llu,\"kind\":%d,\"dx\":%d,\"dy\":%d,\"buttons\":%d}\n",
+        event_seq,(unsigned long long)GetTickCount64(),kind,e->dx,e->dy,e->buttons);
+    if(count<=0 || (size_t)count>=sizeof line || !cs_view_file_write(events,line,(DWORD)count))fail();
 }
 static void release_capture(void)
 {
@@ -66,12 +69,15 @@ static void refresh(void)
 static void mouse(UINT msg,WPARAM wp,LPARAM lp)
 {
     int x=(int)(int16_t)(lp&0xffff),y=(int)(int16_t)((lp>>16)&0xffff);
-    int held=msg==WM_LBUTTONDOWN?1:msg==WM_LBUTTONUP?0:!!(wp&MK_LBUTTON);
+    UINT down=swap_buttons?WM_RBUTTONDOWN:WM_LBUTTONDOWN;
+    UINT up=swap_buttons?WM_RBUTTONUP:WM_LBUTTONUP;
+    int held=msg==down?1:msg==up?0:!!(wp&(swap_buttons?MK_RBUTTON:MK_LBUTTON));
     int inside=x>=0&&x<1024&&y>=0&&y<768;
     int enabled=!failed&&frame_ready()&&GetForegroundWindow()==window&&desktop_ok();
     cs_view_event e;int r;
-    if(!enabled){cancel();return;}
-    r=cs_view_step(&motion,x,y,inside||GetCapture()==window,held,enabled,msg==WM_LBUTTONDOWN,&e);
+    if(!enabled || !!GetSystemMetrics(SM_SWAPBUTTON)!=swap_buttons){cancel();return;}
+    if(msg!=WM_MOUSEMOVE && msg!=down && msg!=up)return;
+    r=cs_view_step(&motion,x,y,inside||GetCapture()==window,held,enabled,msg==down,&e);
     if(r<0){cancel();fail();return;}
     if(motion.held&&GetCapture()!=window){
         SetCapture(window);
@@ -103,7 +109,8 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp)
     case WM_PRINTCLIENT:paint((HDC)wp);return 0;
     case WM_ERASEBKGND:return 1;
     case WM_TIMER:if(wp==1)refresh();return 0;
-    case WM_MOUSEMOVE:case WM_LBUTTONDOWN:case WM_LBUTTONUP:mouse(msg,wp,lp);return 0;
+    case WM_MOUSEMOVE:case WM_LBUTTONDOWN:case WM_LBUTTONUP:
+    case WM_RBUTTONDOWN:case WM_RBUTTONUP:mouse(msg,wp,lp);return 0;
     case WM_CAPTURECHANGED:if(!releasing&&(HWND)lp!=hwnd)cancel();return 0;
     case WM_MOUSELEAVE:if(GetCapture()!=hwnd)cancel();return 0;
     case WM_KILLFOCUS:case WM_CANCELMODE:case WM_SIZE:cancel();break;
@@ -119,9 +126,11 @@ int main(int argc,char **argv)
     (void)argv;if(argc!=1||!desktop_ok())return 2;
     if(!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))return 2;
     frame=calloc(1,CS_VIEW_FRAME_SIZE);staging=calloc(1,CS_VIEW_FRAME_SIZE);
-    events=fopen(CS_VIEWER_ROOT "/events.jsonl","wx");
-    if(!frame||!staging||!events){failed=1;goto done;}
-    motion.suppressed=!!(GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON)?VK_RBUTTON:VK_LBUTTON)&0x8000);
+    events=cs_view_file_open(CS_VIEWER_ROOT "/events.jsonl");
+    if(!frame||!staging||events==INVALID_HANDLE_VALUE){failed=1;goto done;}
+    swap_buttons=!!GetSystemMetrics(SM_SWAPBUTTON);
+    motion.suppressed=!!(GetAsyncKeyState(VK_LBUTTON)&0x8000);
+    printf("guest_button=physical-left swap_buttons=%d\n",swap_buttons);fflush(stdout);
     wc.cbSize=sizeof wc;wc.lpfnWndProc=proc;wc.hInstance=hi;wc.hCursor=LoadCursorW(NULL,IDC_ARROW);wc.lpszClassName=klass;
     if(!RegisterClassExW(&wc)||!AdjustWindowRect(&rc,style,FALSE)){failed=1;goto done;}
     began=GetTickCount64();
@@ -136,6 +145,6 @@ int main(int argc,char **argv)
     if(r<0)failed=1;
 done:
     if(window){cancel();DestroyWindow(window);}
-    if(events&&fclose(events))failed=1;
+    if(events!=INVALID_HANDLE_VALUE&&!cs_view_file_close(events))failed=1;
     free(frame);free(staging);return failed?1:0;
 }

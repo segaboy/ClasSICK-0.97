@@ -8,6 +8,7 @@
 #include "../../platform/windows/input.h"
 #include "../../platform/windows/clock.h"
 #include "../../core/input/mouse.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -315,7 +316,8 @@ static int verify_print(HWND window, demo_state *state, int scale)
     bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bytes, NULL, 0);
     if (bitmap == NULL || bytes == NULL) goto cleanup;
     previous = (HBITMAP)SelectObject(dc, bitmap);
-    if (previous == NULL || previous == (HBITMAP)HGDI_ERROR) goto cleanup;
+    /* The test suite checks this pointer-width value against HGDI_ERROR. */
+    if (previous == NULL || previous == (HBITMAP)(intptr_t)-1) goto cleanup;
     SendMessageW(window, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT);
     passed = !state->failed && state->paints != 0
         && GetPixel(dc,2*scale,2*scale)==RGB(255,255,255)
@@ -323,7 +325,7 @@ static int verify_print(HWND window, demo_state *state, int scale)
         && GetPixel(dc,40*scale,28*scale)==RGB(0,0,0)
         && GetPixel(dc,12*scale,316*scale)==(state->flash?RGB(0,0,0):RGB(255,255,255));
 cleanup:
-    if (previous != NULL && previous != (HBITMAP)HGDI_ERROR) SelectObject(dc, previous);
+    if (previous != NULL && previous != (HBITMAP)(intptr_t)-1) SelectObject(dc, previous);
     if (bitmap != NULL) DeleteObject(bitmap);
     if (dc != NULL) DeleteDC(dc);
     return passed;

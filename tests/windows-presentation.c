@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Dean Howell. */
 #include "presenter.h"
 #include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,20 @@
 #define CHECK(condition) do { if (!(condition)) { \
     fprintf(stderr, "presentation check failed at line %d: %s\n", __LINE__, #condition); \
     exit(1); } } while (0)
+
+/* Check the selected Windows headers' error sentinel without carrying their
+ * signed-conversion warning into production comparisons. */
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#endif
+static int sentinel_matches_windows(void)
+{
+    return (HBITMAP)(intptr_t)-1 == (HBITMAP)HGDI_ERROR;
+}
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 static void conversion(void)
 {
@@ -19,6 +34,7 @@ static void conversion(void)
                                12,11,10,0, 15,14,13,0, 18,17,16,0, 77,77,77};
     uint8_t output[34], before[sizeof(source)];
     cs_surface surface;
+    CHECK(sentinel_matches_windows());
     memcpy(before, source, sizeof(source));
     memset(output, 77, sizeof(output));
     CHECK(cs_surface_init(&surface, source, sizeof(source), 3, 2, 14,
@@ -116,7 +132,7 @@ static void render_case(const cs_surface *surface, int width, int height,
     bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &storage, NULL, 0);
     CHECK(bitmap != NULL && storage != NULL);
     previous = (HBITMAP)SelectObject(dc, bitmap);
-    CHECK(previous != NULL && previous != (HBITMAP)HGDI_ERROR);
+    CHECK(previous != NULL && previous != (HBITMAP)(intptr_t)-1);
     memset(storage, 87, (size_t)width * (size_t)height * 4u);
     CHECK(SetStretchBltMode(dc, HALFTONE) != 0);
     old_brush = SetDCBrushColor(dc, RGB(9,8,7));

@@ -82,6 +82,17 @@ int main(void){int i,mode;
   C(guard(NULL)==1);swap=!i;C(guard(NULL)==0&&!strcmp(g_why,"mapping"));
  }
  {char *args[]={"helper","--physical-left","--physical-left"};g_physical_left=0;C(native_cli_not_called(3,args)==2);}
+ #ifndef CLASSICK_TEST_VIEWER
+ {char *args[]={"helper","--target","viewer","--plan","unused"};reset();C(native_cli_not_called(5,args)==2);C(inputs==0&&moves==0);}
+ #else
+ {char *place[]={"helper","--target","viewer","--plan","unused","--place-window"};char *inspect[]={"helper","--target","viewer","--plan","unused","--inspect-capture"};
+ reset();C(native_cli_not_called(6,place)==2);C(inputs==0&&moves==0);
+ reset();C(native_cli_not_called(6,inspect)==2);C(inputs==0&&moves==0);}
+ {char path[96];FILE *plan;char *args[]={"helper","--target","viewer","--plan",path,"--live"};
+ snprintf(path,sizeof path,"viewer-inactive-%lu.tmp",(unsigned long)GetCurrentProcessId());
+ plan=fopen(path,"wb");C(plan!=NULL);if(plan){C(fputs("0 0 10 N\n",plan)>=0);C(fclose(plan)==0);
+ reset();C(native_cli_not_called(6,args)==3);C(g_t==WH_VIEWER_TARGET);C(inputs==0&&moves==0);C(remove(path)==0);}}
+ #endif
  reset();C(place_window()==NULL&&moves==1&&mv_h==g_hwnd&&mv_x==100&&mv_y==100&&mv_w==1024&&mv_hh==854&&mv_r==TRUE&&inputs==0&&queries==0&&!strcmp(g_place_out,"moved"));
  reset();point_inside=0;C(place_window()==NULL&&moves==1&&inputs==0);
  reset();foreground=0;C(place_window()==NULL&&moves==1&&inputs==0);C(guard(NULL)==0&&!strcmp(g_why,"foreground")&&inputs==0);

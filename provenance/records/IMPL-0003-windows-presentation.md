@@ -30,3 +30,9 @@ authorized the next checkpoint under SRC-0017. SPEC-0002 v1 / TEST-0005.
   actual multi-monitor transition, B1, historical compatibility or edition boot.
   Source/text evidence is published; future executable redistribution needs a
   reviewed runtime/dependency inventory. No release binary is added here.
+
+2026-11-11: the hosted demo's GDI error-sentinel comparisons use the signed
+pointer-width value `-1` instead of expanding a header macro that triggers GCC's
+strict signed-conversion warning. The Windows presentation test checks that this
+value equals the selected headers' `HGDI_ERROR`; no guest or boot code changes.
+[Verification and retained failed build](../../docs/development/release-input-20261105.md#current-hosted-validation-2026-11-11).

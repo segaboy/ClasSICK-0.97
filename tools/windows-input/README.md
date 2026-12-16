@@ -66,3 +66,13 @@ Physical WindowFromPoint/root/client containment is mandatory even when the
 owned UIA indicator says captured. A failed containment check may query that
 indicator for the receipt,then rechecks the base guards and refuses.
 [Verification and live limitations](../../docs/development/unlocked-input-evidence.md).
+
+The original SPEC-0098 PC diagnostic viewer is an optional third compile-bound
+test role, `--target viewer`. It exists only when the outside-Git target header
+defines `WH_VIEWER_TARGET` as a pointer to one `const wih_target` with role
+`L"viewer"`, exact executable path/hash, PID and creation time. Default builds
+refuse this selector. Viewer binding admits input only: placement and capture
+inspection are refused. Every ordinary process, desktop, mapping, foreground,
+physical client-containment and cleanup guard remains in force. This enables
+bounded sustained host gestures where the desktop tool emits only a 15ms drag;
+it does not synthesize viewer logs or substitute API calls for host input.

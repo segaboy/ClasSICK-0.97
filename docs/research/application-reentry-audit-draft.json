@@ -1,0 +1,1880 @@
+{
+ "schema": "claude-application-reentry-audit-draft/1",
+ "status": "Supporting research data for lead review; not registry records; not for automatic import; no stable IDs; nothing executed",
+ "prepared": "2026-10-13",
+ "baseline": {
+  "expected_head": "7d515a8bcb6d477ca867408f58721c73ffd42c57",
+  "observed_head": "e6248a5f277f4acb914d23b9ae97827825bee774",
+  "initial_tracked_modifications": [
+   "personality/system1/toolbox.c",
+   "tests/toolbox.c"
+  ],
+  "untracked_originals_present": 13
+ },
+ "sources": {
+  "SRC-0071": {
+   "bytes": 19245372,
+   "sha256": "b65fe8efe782799a333a0b59b225e2bbaf9e2e150dc949dd555571971b331d97",
+   "pages": 1284,
+   "mapping": "I = PDF-10; II = PDF-568; III = PDF-1003"
+  },
+  "SRC-0068": {
+   "bytes": 53888388,
+   "sha256": "924902074a9798457949c46f83ac016c98b10f50258ef36c277dcd0f8278b237",
+   "sha1": "4ed5b3c20289835996b160d7ab3a628f497f13c5",
+   "md5": "d3822276bc5f99a0e3e3beb69b609cbe",
+   "pages": 1326,
+   "chapter_offsets": {
+    "RM": [
+     118,
+     "11/28/84"
+    ],
+    "QD": [
+     254,
+     "3/2/83"
+    ],
+    "EM": [
+     375,
+     "11/19/84"
+    ],
+    "WM": [
+     408,
+     "5/30/84"
+    ],
+    "MN": [
+     496,
+     "9/24/84"
+    ],
+    "DL": [
+     564,
+     "7/6/84"
+    ],
+    "DS": [
+     608,
+     "8/22/84"
+    ],
+    "MM": [
+     714,
+     "10/9/84"
+    ],
+    "SL": [
+     776,
+     "8/24/84"
+    ],
+    "DV": [
+     930,
+     "6/15/84"
+    ],
+    "SystemErrorHandler": [
+     1142,
+     "9/26/84"
+    ]
+   }
+  }
+ },
+ "labels": {
+  "DOC": "stated on cited page",
+  "DOC85": "1985 only",
+  "BOTH": "both editions",
+  "DIFF": "editions differ",
+  "INF": "inferred",
+  "OPEN": "undocumented/unresolved",
+  "UNK": "lifetime unknown",
+  "null": "explicitly unknown value"
+ },
+ "images_checked": {
+  "SRC-0071": [
+   268,
+   271,
+   272,
+   311,
+   365,
+   366,
+   367,
+   371,
+   453,
+   457,
+   756,
+   757
+  ],
+  "SRC-0068": [
+   397,
+   401,
+   402,
+   517,
+   518,
+   522,
+   619,
+   449,
+   950
+  ]
+ },
+ "paths": {
+  "RA-P1": {
+   "code": "Window definition function (WDEF)",
+   "identity": "windowDefProc handle from GetResource('WDEF', procID div 16)",
+   "shape": "Pascal FUNCTION (varCode: INTEGER; theWindow: WindowPtr; message: INTEGER; param: LONGINT): LONGINT; entry at start",
+   "return": "function result",
+   "context": "ordinary; current port WMgrPort for drawing",
+   "catalog": "D1",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-298/299",
+     "pdf_page": [
+      308,
+      309
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "WM-38/39",
+     "pdf_page": [
+      446,
+      447
+     ],
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "BOTH"
+  },
+  "RA-P2": {
+   "code": "WDEF wNew (message 3)",
+   "identity": "as RA-P1",
+   "shape": "sent after fields initialized when creating a window",
+   "return": "function result",
+   "context": "ordinary",
+   "catalog": "D1",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-301",
+     "pdf_page": 311,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "WM-41",
+     "pdf_page": 449,
+     "label": "DOC",
+     "image_checked": true
+    }
+   ],
+   "status": "BOTH"
+  },
+  "RA-P3": {
+   "code": "WDEF wCalcRgns (message 2)",
+   "identity": "as RA-P1",
+   "shape": "requested only if window visible",
+   "return": "function result",
+   "context": "ordinary",
+   "catalog": "D1",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-282",
+     "pdf_page": 292,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-301",
+     "pdf_page": 311,
+     "label": "DOC",
+     "image_checked": true
+    }
+   ],
+   "status": "BOTH"
+  },
+  "RA-P4": {
+   "code": "WDEF wDraw (message 0)",
+   "identity": "as RA-P1",
+   "shape": "param 0 draws frame; param wInGoAway (4) toggles go-away region",
+   "return": "function result",
+   "context": "ordinary; WMgrPort",
+   "catalog": "D1",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-283",
+     "pdf_page": 293,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-288",
+     "pdf_page": 298,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-299/300",
+     "pdf_page": [
+      309,
+      310
+     ],
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "BOTH"
+  },
+  "RA-P5": {
+   "code": "WDEF wHit (message 1)",
+   "identity": "as RA-P1",
+   "shape": "param = point (v high word, h low word); returns hit code",
+   "return": "function result",
+   "context": "ordinary",
+   "catalog": "D1",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-300",
+     "pdf_page": 310,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "routine-to-message link inferred (FindWindow)"
+  },
+  "RA-P6": {
+   "code": "WDEF wDispose (message 4)",
+   "identity": "as RA-P1",
+   "shape": "sent by CloseWindow and DisposeWindow",
+   "return": "function result",
+   "context": "ordinary",
+   "catalog": "D1",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-301",
+     "pdf_page": 311,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "WM-41",
+     "pdf_page": 449,
+     "label": "DOC",
+     "image_checked": true
+    }
+   ],
+   "status": "BOTH"
+  },
+  "RA-P7": {
+   "code": "Menu definition procedure (MDEF) draw/choose",
+   "identity": "menuProc handle (GetMenu: ID from MENU resource; NewMenu: standard)",
+   "shape": "Pascal PROCEDURE (message, theMenu, VAR menuRect, hitPt, VAR whichItem); mDrawMsg 0, mChooseMsg 1 (also blink)",
+   "return": "procedure",
+   "context": "ordinary; WMgrPort",
+   "catalog": "D3",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-362/363",
+     "pdf_page": [
+      372,
+      373
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "MN-28/29",
+     "pdf_page": [
+      524,
+      525
+     ],
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "BOTH"
+  },
+  "RA-P8": {
+   "code": "MDEF mSizeMsg via CalcMenuSize",
+   "identity": "as RA-P7",
+   "shape": "mSizeMsg 2 stores menuWidth/menuHeight",
+   "return": "procedure",
+   "context": "ordinary",
+   "catalog": "D3 (caller missing)",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-361",
+     "pdf_page": 371,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "MN-26",
+     "pdf_page": 522,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-363",
+     "pdf_page": 373,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "DIFF caller scope; CalcMenuSize->mSizeMsg link INF"
+  },
+  "RA-P9": {
+   "code": "DragHook",
+   "identity": "global $9F6 non-zero",
+   "shape": "no parameters; repeated while button down",
+   "return": null,
+   "context": "ordinary",
+   "catalog": "B2",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-289",
+     "pdf_page": 299,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "WM-29",
+     "pdf_page": 437,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-288",
+     "pdf_page": 298,
+     "label": "DOC85",
+     "image_checked": false
+    }
+   ],
+   "status": "DragWindow BOTH; TrackGoAway DOC85"
+  },
+  "RA-P10": {
+   "code": "MenuHook / MBarHook",
+   "identity": "globals $A30 / $A2C",
+   "shape": "MenuHook: no parameters, repeated. MBarHook: pointer to menu rect on stack; D0 0 or 1 (abort); cleanup unknown",
+   "return": null,
+   "context": "ordinary",
+   "catalog": "B3/B4",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-356",
+     "pdf_page": 366,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "MN-22",
+     "pdf_page": 518,
+     "label": "DOC",
+     "image_checked": true
+    }
+   ],
+   "status": "MenuHook BOTH; MBarHook DOC85"
+  },
+  "RA-P11": {
+   "code": "Accessory control routine accMenu via SystemMenu",
+   "identity": "menu ID < 0 (accessory menu); MBarEnable",
+   "shape": "Control call: A0 param block (csCode 67; csParam menu ID; csParam+2 item); A1 DCE",
+   "return": "D0; RTS or JMP IODone",
+   "context": "ordinary",
+   "catalog": "D4 (caller missing)",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-355",
+     "pdf_page": 365,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-357",
+     "pdf_page": 367,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-443",
+     "pdf_page": 453,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-447",
+     "pdf_page": 457,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "MN-21/22",
+     "pdf_page": [
+      517,
+      518
+     ],
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DS-11",
+     "pdf_page": 619,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DS-15",
+     "pdf_page": 623,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "BOTH"
+  },
+  "RA-P12": {
+   "code": "Accessory control routine accEvent",
+   "identity": "event for accessory window / active accessory; drvrEMask; SEvtEnb $15C",
+   "shape": "Control call csCode 64; csParam event record pointer",
+   "return": "D0; RTS or JMP IODone",
+   "context": "ordinary",
+   "catalog": "D4",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-258",
+     "pdf_page": 268,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-442/443",
+     "pdf_page": [
+      452,
+      453
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-445/446",
+     "pdf_page": [
+      455,
+      456
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DS-10/11",
+     "pdf_page": [
+      618,
+      619
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "EM-22",
+     "pdf_page": 397,
+     "label": "DOC",
+     "image_checked": true
+    }
+   ],
+   "status": "BOTH; SEvtEnb wording DIFF"
+  },
+  "RA-P13": {
+   "code": "Accessory/driver control accRun, accCursor, accUndo..accClear",
+   "identity": "dNeedTime + drvrDelay (any driver); active accessory; active accessory window",
+   "shape": "Control call csCode 65 / 66 / 68-73",
+   "return": "D0; RTS or JMP IODone",
+   "context": "ordinary (not interrupt, I-445)",
+   "catalog": "D4",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-442",
+     "pdf_page": 452,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-444..447",
+     "pdf_page": [
+      454,
+      455,
+      456,
+      457
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "II-189",
+     "pdf_page": 757,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DS-9/10/15",
+     "pdf_page": [
+      617,
+      618,
+      623
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DV-20",
+     "pdf_page": 950,
+     "label": "DOC",
+     "image_checked": true
+    }
+   ],
+   "status": "BOTH; PE SystemTask wording narrower"
+  },
+  "RA-P14": {
+   "code": "Accessory open/close routines",
+   "identity": "named DRVR read into application heap; refNum from windowKind",
+   "shape": "A0 param block, A1 DCE; synchronous; RTS; registers need not be preserved; close returns D0; open result ioResult (1985) vs D0 (PE)",
+   "return": "RTS",
+   "context": "ordinary",
+   "catalog": "D4",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-440/441",
+     "pdf_page": [
+      450,
+      451
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-445/446",
+     "pdf_page": [
+      455,
+      456
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "II-193",
+     "pdf_page": 761,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DS-7/8",
+     "pdf_page": [
+      615,
+      616
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DS-13/14",
+     "pdf_page": [
+      621,
+      622
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DV-25",
+     "pdf_page": 955,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "BOTH; DIFF on open result"
+  },
+  "RA-P15": {
+   "code": "Journaling driver control routine",
+   "identity": "JournalFlag $8DE != 0; JournalRef $8E8",
+   "shape": "Control call csCode 16 (playback) / 17 (record); csParam pointer to polled data; csParam+4 journal code (GetNextEvent = 4)",
+   "return": "D0; RTS or JMP IODone",
+   "context": "ordinary",
+   "catalog": "missing call site",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-261/262",
+     "pdf_page": [
+      271,
+      272
+     ],
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "EM-25..27",
+     "pdf_page": [
+      400,
+      401,
+      402
+     ],
+     "label": "DOC",
+     "image_checked": true
+    }
+   ],
+   "status": "BOTH; PE adds jRefNum -2 note"
+  },
+  "RA-P16": {
+   "code": "FKEY resource code",
+   "identity": "Command-Shift-digit; ScrDmpEnb $2F8 != 0; FKEY ID = digit (1/2 fixed; 3/4 system file)",
+   "shape": "routine having no parameters",
+   "return": null,
+   "context": "ordinary, inside GetNextEvent",
+   "catalog": "D6",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-258",
+     "pdf_page": 268,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "EM-22",
+     "pdf_page": 397,
+     "label": "DOC",
+     "image_checked": true
+    }
+   ],
+   "status": "BOTH"
+  },
+  "RA-P17": {
+   "code": "DeskHook",
+   "identity": "global $A6C",
+   "shape": "paint: D0=0, paint thePort^.clipRgn with DeskPattern; click: D0=-1, A0=event record, called by SystemClick",
+   "return": null,
+   "context": "ordinary",
+   "catalog": "B1",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-282",
+     "pdf_page": 292,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-288",
+     "pdf_page": 298,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "WM-20",
+     "pdf_page": 428,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "WM-27",
+     "pdf_page": 435,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "BOTH (images of I-282/288 checked by lead review)"
+  },
+  "RA-P18": {
+   "code": "Driver goodBye",
+   "identity": "dNeedGoodBye (drvrFlags bit 4)",
+   "shape": "Control call csCode -1 before heap reinitialized",
+   "return": "D0; RTS",
+   "context": "ordinary",
+   "catalog": "D4 (caller missing)",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "II-188/189",
+     "pdf_page": [
+      756,
+      757
+     ],
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DV-20",
+     "pdf_page": 950,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "II-59",
+     "pdf_page": 627,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "SL-11",
+     "pdf_page": 787,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "ExitToShell reachability INF"
+  },
+  "RA-P19": {
+   "code": "QuickDraw bottleneck routines",
+   "identity": "thePort^.grafProcs != NIL",
+   "shape": "same calling sequences as StdRect(verb, r), StdText(byteCount, textBuf, numer, denom) etc.",
+   "return": "Pascal",
+   "context": "ordinary",
+   "catalog": "C7",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-197/198",
+     "pdf_page": [
+      207,
+      208
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "QD-70/71",
+     "pdf_page": [
+      324,
+      325
+     ],
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "BOTH"
+  },
+  "RA-P20": {
+   "code": "Bottlenecks via windowPic drawing",
+   "identity": "redrawn window with windowPic != NIL and grafProcs != NIL",
+   "shape": "as RA-P19 (picture playback)",
+   "return": "Pascal",
+   "context": "ordinary",
+   "catalog": "C7 (caller missing)",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-277",
+     "pdf_page": 287,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-293",
+     "pdf_page": 303,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-197",
+     "pdf_page": 207,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "chain INF"
+  },
+  "RA-P21": {
+   "code": "Grow-zone function",
+   "identity": "zone's function set by SetGrowZone; allocation failing after compaction/growth/purge",
+   "shape": "FUNCTION (cbNeeded: Size): LONGINT (1985) / Size + GZCritical (PE); repeated; honor GZSaveHnd",
+   "return": "function result",
+   "context": "ordinary",
+   "catalog": "A8",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "II-42/43",
+     "pdf_page": [
+      610,
+      611
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "MM-45/46",
+     "pdf_page": [
+      759,
+      760
+     ],
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "DIFF"
+  },
+  "RA-P22": {
+   "code": "Resume procedure",
+   "identity": "ResumeProc $A8C set by InitDialogs; system error + Resume button",
+   "shape": "jumped to; A5 restored; SP = CurStackBase; stack discarded",
+   "return": "never returns",
+   "context": "exceptional",
+   "catalog": "A9",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "II-358",
+     "pdf_page": 926,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0071",
+     "locator": "I-411",
+     "pdf_page": 421,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DL-18/19",
+     "pdf_page": [
+      582,
+      583
+     ],
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "System Error Handler p.5",
+     "pdf_page": 1147,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "DIFF wording"
+  },
+  "RA-P23": {
+   "code": "ResErrProc",
+   "identity": "global $AF2",
+   "shape": "called by ResError function with error code in D0",
+   "return": null,
+   "context": "ordinary",
+   "catalog": "B5",
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-116",
+     "pdf_page": 126,
+     "label": "DOC",
+     "image_checked": false
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "RM-19",
+     "pdf_page": 137,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "BOTH; internal Toolbox use of ResError unknown"
+  },
+  "RA-P24": {
+   "code": "Interrupt-level guest code",
+   "identity": "installed VBL tasks, completion routines",
+   "shape": "catalog C9-C11, E1",
+   "return": "interrupt",
+   "context": "asynchronous to every routine",
+   "catalog": "C9-C11, E1",
+   "evidence": [],
+   "status": "deferred (K-6); attributed"
+  },
+  "RA-P25": {
+   "code": "Nested traps from guest code",
+   "identity": "any guest code above",
+   "shape": "e.g. accMenu handler calls HiliteMenu(0); accessories save/restore port and resource file",
+   "return": null,
+   "context": "recursive",
+   "catalog": null,
+   "evidence": [
+    {
+     "edition": "SRC-0071",
+     "locator": "I-447",
+     "pdf_page": 457,
+     "label": "DOC",
+     "image_checked": true
+    },
+    {
+     "edition": "SRC-0068",
+     "locator": "DS-15",
+     "pdf_page": 623,
+     "label": "DOC",
+     "image_checked": false
+    }
+   ],
+   "status": "BOTH"
+  }
+ },
+ "routines": [
+  {
+   "routine": "InitGraf",
+   "trap_word": "A86E",
+   "tier": 1,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "retains QuickDraw globals pointer at (A5) (RA-L1)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "InitFonts",
+   "trap_word": "A8FE",
+   "tier": 1,
+   "paths": [
+    "RA-P21"
+   ],
+   "condition": "allocation failure with guest grow-zone function; Appendix B listed",
+   "condition_timing": "pre (installed) / during (failure)",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "InitWindows",
+   "trap_word": "A912",
+   "tier": 1,
+   "paths": [
+    "RA-P21"
+   ],
+   "condition": "allocates WMgrPort nonrelocatable (I-282)",
+   "condition_timing": "pre / during",
+   "completion": "returns",
+   "notes": "initial desktop paint uses DeskPattern, not DeskHook (I-282; WM-20); DeskHook reset undocumented",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "InitCursor",
+   "trap_word": "A850",
+   "tier": 1,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "FlushEvents",
+   "trap_word": "A032",
+   "tier": 1,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "register convention; not a journaled routine (I-261)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "GetNewWindow",
+   "trap_word": "A9BD",
+   "tier": 1,
+   "paths": [
+    "RA-P1",
+    "RA-P2",
+    "RA-P3",
+    "RA-P4",
+    "RA-P21",
+    "RA-P23?"
+   ],
+   "condition": "WDEF from template procID; wNew always; wCalcRgns/wDraw if visible; behind=-1 unhighlights previous active window",
+   "condition_timing": "WDEF identity pre only if read-only resource resolution exists (unknown); else during",
+   "completion": "returns; NIL if template or WDEF unreadable",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "NewWindow",
+   "trap_word": "A913",
+   "tier": 1,
+   "paths": [
+    "RA-P1",
+    "RA-P2",
+    "RA-P3",
+    "RA-P4",
+    "RA-P21",
+    "RA-P23?"
+   ],
+   "condition": "as GetNewWindow from procID",
+   "condition_timing": "as GetNewWindow",
+   "completion": "returns; NIL if WDEF unreadable (I-283)",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "SetPort",
+   "trap_word": "A873",
+   "tier": 1,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "retains thePort (RA-L2)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "BeginUpdate",
+   "trap_word": "A922",
+   "tier": 1,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "must be balanced by EndUpdate (RA-L3)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "EndUpdate",
+   "trap_word": "A923",
+   "tier": 1,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "EraseRect",
+   "trap_word": "A8A3",
+   "tier": 1,
+   "paths": [
+    "RA-P19",
+    "RA-P21"
+   ],
+   "condition": "thePort^.grafProcs != NIL (rectProc); allocation undocumented",
+   "condition_timing": "pre / undocumented",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "MoveTo",
+   "trap_word": "A893",
+   "tier": 1,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "DrawString",
+   "trap_word": "A884",
+   "tier": 1,
+   "paths": [
+    "RA-P19",
+    "RA-P21"
+   ],
+   "condition": "textProc; txMeasProc use unknown",
+   "condition_timing": "pre / undocumented",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "FrameRect",
+   "trap_word": "A8A1",
+   "tier": 1,
+   "paths": [
+    "RA-P19",
+    "RA-P21"
+   ],
+   "condition": "rectProc",
+   "condition_timing": "pre / undocumented",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "GetNextEvent",
+   "trap_word": "A970",
+   "tier": 1,
+   "paths": [
+    "RA-P12",
+    "RA-P16",
+    "RA-P15",
+    "RA-P21"
+   ],
+   "condition": "accessory event (next event); Command-Shift-digit with ScrDmpEnb and FKEY; JournalFlag != 0",
+   "condition_timing": "journal pre; accessory/FKEY during (next event)",
+   "completion": "returns",
+   "notes": "dequeue/SystemEvent order unknown (RA-Q3)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "FindWindow",
+   "trap_word": "A92C",
+   "tier": 1,
+   "paths": [
+    "RA-P5"
+   ],
+   "condition": "hit window's WDEF is guest code",
+   "condition_timing": "pre (window list handles)",
+   "completion": "returns",
+   "notes": "not in Appendix B; DeskHook changes result to inSysWindow but is not called (I-288)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "DragWindow",
+   "trap_word": "A925",
+   "tier": 1,
+   "paths": [
+    "RA-P9",
+    "RA-P17",
+    "RA-P1",
+    "RA-P3",
+    "RA-P4",
+    "RA-P20",
+    "RA-P21"
+   ],
+   "condition": "DragHook; desktop exposure after move; MoveWindow->SelectWindow unless Command",
+   "condition_timing": "hooks pre; exposure/WDEF during",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "SelectWindow",
+   "trap_word": "A91F",
+   "tier": 1,
+   "paths": [
+    "RA-P4",
+    "RA-P20",
+    "RA-P21"
+   ],
+   "condition": "unhighlight/highlight (wDraw INF); exposed window pictures",
+   "condition_timing": "pre / during",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "TrackGoAway",
+   "trap_word": "A91E",
+   "tier": 1,
+   "paths": [
+    "RA-P4",
+    "RA-P9",
+    "RA-P21"
+   ],
+   "condition": "wInGoAway toggle; DragHook (1985 only)",
+   "condition_timing": "pre",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "CloseWindow",
+   "trap_word": "A92D",
+   "tier": 1,
+   "paths": [
+    "RA-P6",
+    "RA-P17",
+    "RA-P4",
+    "RA-P20",
+    "RA-P21"
+   ],
+   "condition": "wDispose always; desktop exposed; next window highlighted (wDraw INF)",
+   "condition_timing": "pre / during",
+   "completion": "returns",
+   "notes": "KillPicture on own windowPic (I-284)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "DisposeWindow",
+   "trap_word": "A914",
+   "tier": 1,
+   "paths": [
+    "RA-P6",
+    "RA-P17",
+    "RA-P4",
+    "RA-P20",
+    "RA-P21"
+   ],
+   "condition": "as CloseWindow, then record released",
+   "condition_timing": "pre / during",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "FrontWindow",
+   "trap_word": "A924",
+   "tier": 1,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "reads GhostWindow (I-287)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "ExitToShell",
+   "trap_word": "A9F4",
+   "tier": 1,
+   "paths": [
+    "RA-P18"
+   ],
+   "condition": "dNeedGoodBye drivers before heap reinitialization",
+   "condition_timing": "pre (driver flags)",
+   "completion": "no-return",
+   "notes": "SPEC-0029 root exit performs no teardown; RA-P18 not reached in current profile",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "InitMenus",
+   "trap_word": "A930",
+   "tier": 2,
+   "paths": [
+    "RA-P21"
+   ],
+   "condition": "allocates menu list (I-351)",
+   "condition_timing": "pre / during",
+   "completion": "returns",
+   "notes": "sets MenuHook/MBarHook to 0 (I-356, 1985 only)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "TEInit",
+   "trap_word": "A9CC",
+   "tier": 2,
+   "paths": [
+    "RA-P21"
+   ],
+   "condition": "allocates TextEdit scrap handle (I-383)",
+   "condition_timing": "pre / during",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "InitDialogs",
+   "trap_word": "A97B",
+   "tier": 2,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "stores ResumeProc; installs standard sound procedure; ParamText empty strings (I-411; DL-18/19)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "NewMenu",
+   "trap_word": "A931",
+   "tier": 2,
+   "paths": [
+    "RA-P8?",
+    "RA-P21"
+   ],
+   "condition": "standard MDEF read if needed; CalcMenuSize from NewMenu undocumented",
+   "condition_timing": "undocumented",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "GetMenu",
+   "trap_word": "A9BF",
+   "tier": 2,
+   "paths": [
+    "RA-P8?",
+    "RA-P21",
+    "RA-P23?"
+   ],
+   "condition": "MDEF ID from MENU resource; NIL if unreadable",
+   "condition_timing": "identity pre if read-only lookup exists (unknown); CalcMenuSize undocumented",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "AppendMenu",
+   "trap_word": "A933",
+   "tier": 2,
+   "paths": [
+    "RA-P8",
+    "RA-P21"
+   ],
+   "condition": "menuProc is guest code; CalcMenuSize after AppendMenu (BOTH)",
+   "condition_timing": "pre",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "AddResMenu",
+   "trap_word": "A94D",
+   "tier": 2,
+   "paths": [
+    "RA-P8",
+    "RA-P21"
+   ],
+   "condition": "menuProc guest; CalcMenuSize under 1985 scope only",
+   "condition_timing": "pre",
+   "completion": "returns",
+   "notes": "issues SetResLoad(TRUE) (I-353)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "InsertMenu",
+   "trap_word": "A935",
+   "tier": 2,
+   "paths": [
+    "RA-P21"
+   ],
+   "condition": "Appendix B",
+   "condition_timing": "pre / undocumented",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "DrawMenuBar",
+   "trap_word": "A937",
+   "tier": 2,
+   "paths": [
+    "RA-P21"
+   ],
+   "condition": "Appendix B",
+   "condition_timing": "pre / undocumented",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "MenuSelect",
+   "trap_word": "A93D",
+   "tier": 2,
+   "paths": [
+    "RA-P7",
+    "RA-P10",
+    "RA-P11",
+    "RA-P21"
+   ],
+   "condition": "pulled-down menus' MDEFs; MenuHook; MBarHook (1985); accessory menu chosen; saves bits behind menu (I-355)",
+   "condition_timing": "hooks/menuProcs pre; choice during",
+   "completion": "returns; MBarHook may abort",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "MenuKey",
+   "trap_word": "A93E",
+   "tier": 2,
+   "paths": [
+    "RA-P11",
+    "RA-P21"
+   ],
+   "condition": "key equivalent belongs to accessory menu (ID < 0)",
+   "condition_timing": "pre (INF: from menu list)",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "HiliteMenu",
+   "trap_word": "A938",
+   "tier": 2,
+   "paths": [
+    "RA-P21"
+   ],
+   "condition": "Appendix B",
+   "condition_timing": "pre / undocumented",
+   "completion": "returns",
+   "notes": "called by accessories handling accMenu (nested)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "GetItem",
+   "trap_word": "A946",
+   "tier": 2,
+   "paths": [],
+   "condition": null,
+   "condition_timing": null,
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "OpenDeskAcc",
+   "trap_word": "A9B6",
+   "tier": 2,
+   "paths": [
+    "RA-P14",
+    "RA-P1",
+    "RA-P4",
+    "RA-P21",
+    "RA-P23?"
+   ],
+   "condition": "always (named accessory)",
+   "condition_timing": "pre (name)",
+   "completion": "returns; result undefined on failure (I-440)",
+   "notes": "may change current port (I-440)",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "CloseDeskAcc",
+   "trap_word": "A9B7",
+   "tier": 2,
+   "paths": [
+    "RA-P14",
+    "RA-P6",
+    "RA-P17"
+   ],
+   "condition": "always",
+   "condition_timing": "pre",
+   "completion": "returns",
+   "notes": "not in Appendix B; runs accessory code; RA-P6/P17 INF",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "SystemClick",
+   "trap_word": "A9B3",
+   "tier": 2,
+   "paths": [
+    "RA-P12",
+    "RA-P17",
+    "RA-P4",
+    "RA-P9",
+    "RA-P14",
+    "RA-P21"
+   ],
+   "condition": "click part; DeskHook with desktop click; DragWindow/TrackGoAway chains; close request",
+   "condition_timing": "pre (part, DeskHook, window)",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "SystemEdit",
+   "trap_word": "A9C2",
+   "tier": 2,
+   "paths": [
+    "RA-P13",
+    "RA-P21"
+   ],
+   "condition": "active window belongs to an accessory",
+   "condition_timing": "pre (INF: FrontWindow windowKind < 0)",
+   "completion": "returns",
+   "notes": "",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  },
+  {
+   "routine": "SystemTask",
+   "trap_word": "A9B4",
+   "tier": 2,
+   "paths": [
+    "RA-P13"
+   ],
+   "condition": "any open driver with dNeedTime and elapsed drvrDelay; active accessory (accCursor)",
+   "condition_timing": "pre (open drivers) / during (time)",
+   "completion": "returns",
+   "notes": "not in Appendix B; runs driver code",
+   "cross_cutting": [
+    "RA-P22",
+    "RA-P24"
+   ]
+  }
+ ],
+ "retained_pointers": {
+  "RA-L1": {
+   "item": "QuickDraw globals pointer at (A5)",
+   "retained_by": "InitGraf",
+   "basis": "DOC I-163",
+   "release": null,
+   "transition": "gone with A5 world (INF)"
+  },
+  "RA-L2": {
+   "item": "thePort",
+   "retained_by": "SetPort; OpenDeskAcc may change",
+   "basis": "DOC I-165, I-440, I-447",
+   "release": "no documented reset when window closed",
+   "transition": "UNK"
+  },
+  "RA-L3": {
+   "item": "visRgn change between BeginUpdate/EndUpdate",
+   "retained_by": "window port",
+   "basis": "DOC I-292/293",
+   "release": "EndUpdate",
+   "transition": "UNK if unbalanced"
+  },
+  "RA-L4": {
+   "item": "window record storage, list links, titleHandle, windowDefProc, dataHandle, windowPic, refCon",
+   "retained_by": "NewWindow/GetNewWindow",
+   "basis": "DOC I-276/277, I-282/283; title copy INF",
+   "release": "CloseWindow (associated structures), DisposeWindow (record); refCon handles application's; windowPic killed as non-resource",
+   "transition": "application heap discarded (INF)"
+  },
+  "RA-L5": {
+   "item": "hook/code globals: DeskHook, DragHook, MenuHook, MBarHook, ResErrProc, JournalFlag/JournalRef, ScrDmpEnb, SEvtEnb, ResumeProc, DABeeper; zone grow-zone function",
+   "retained_by": "application, InitDialogs, SetGrowZone",
+   "basis": "documented initializers: InitMenus (MenuHook/MBarHook, DOC85 I-356); InitDialogs (ResumeProc, DABeeper, I-411); InitApplZone (app zone grow-zone NIL, II-28)",
+   "release": "others only 'normally 0' (I-282, I-116)",
+   "transition": "UNK for DeskHook, DragHook, ResErrProc, JournalFlag/Ref"
+  },
+  "RA-L6": {
+   "item": "CurActivate, CurDeactive",
+   "retained_by": "Window Manager",
+   "basis": "DOC I-280",
+   "release": "application may clear",
+   "transition": "UNK after CloseWindow"
+  },
+  "RA-L7": {
+   "item": "GhostWindow",
+   "retained_by": "application",
+   "basis": "DOC I-287",
+   "release": null,
+   "transition": "UNK"
+  },
+  "RA-L8": {
+   "item": "WMgrPort, GrayRgn, DeskPattern",
+   "retained_by": "InitWindows",
+   "basis": "DOC I-282",
+   "release": null,
+   "transition": "lost at heap reinitialization (INF)"
+  },
+  "RA-L9": {
+   "item": "menu list, menu handles, menuProc handles",
+   "retained_by": "InitMenus, InsertMenu, NewMenu, GetMenu",
+   "basis": "DOC I-351..354, I-374",
+   "release": "ReleaseResource (GetMenu), DisposeMenu (NewMenu); DeleteMenu/ClearMenuBar don't release",
+   "transition": "application heap (INF)"
+  },
+  "RA-L10": {
+   "item": "TextEdit scrap handle",
+   "retained_by": "TEInit",
+   "basis": "DOC I-383",
+   "release": null,
+   "transition": "application heap (INF)"
+  },
+  "RA-L11": {
+   "item": "accessory driver, DCE, unit-table entry, accessory window, dCtlStorage",
+   "retained_by": "OpenDeskAcc / open routine",
+   "basis": "DOC I-440, I-445, II-189",
+   "release": "close routine (I-446)",
+   "transition": "accessories go away when heap released (I-440); dCtlStorage NIL (II-190); goodBye first (II-188/189)"
+  },
+  "RA-L12": {
+   "item": "WDEF/MDEF/FKEY code handles",
+   "retained_by": "Resource Manager / managers",
+   "basis": "DOC I-298, I-362",
+   "release": null,
+   "transition": "application-heap resources NILed in map by RsrcZoneInit (INF from I-114)"
+  },
+  "RA-L13": {
+   "item": "event records / journaling data pointers passed to callbacks",
+   "retained_by": "caller frames",
+   "basis": "DOC I-288, I-262",
+   "release": "call duration (INF)",
+   "transition": null
+  }
+ },
+ "pre_effect_refusal": {
+  "RA-P1..P6": {
+   "pre": "windowDefProc handles; procID",
+   "during": "which windows redrawn/hit",
+   "undocumented": "read-only procID resolution; override of standard IDs",
+   "missing": "resource-chain search contract; handle->identity map"
+  },
+  "RA-P7/P8": {
+   "pre": "menuProc handles",
+   "during": "menu pulled down",
+   "undocumented": "CalcMenuSize from GetMenu/NewMenu; caller scope DIFF",
+   "missing": "complete CalcMenuSize caller list"
+  },
+  "RA-P9/P10/P17": {
+   "pre": "global values",
+   "during": "desktop exposure geometry",
+   "undocumented": null,
+   "missing": "assurance no guest code changes hooks mid-call"
+  },
+  "RA-P11..P14": {
+   "pre": "open drivers; MBarEnable; menu IDs < 0; FrontWindow kind",
+   "during": "menu choice; next event",
+   "undocumented": "dequeue/SystemEvent order",
+   "missing": "read-only next-event evaluation or conservative refusal"
+  },
+  "RA-P15": {
+   "pre": "JournalFlag",
+   "during": null,
+   "undocumented": "journaling of internal Toolbox calls",
+   "missing": null
+  },
+  "RA-P16": {
+   "pre": "ScrDmpEnb; FKEY resources present",
+   "during": "next event",
+   "undocumented": "FKEY entry convention",
+   "missing": "next-event evaluation; resource-chain contract"
+  },
+  "RA-P18": {
+   "pre": "driver flags",
+   "during": null,
+   "undocumented": "notification order (HL-Q7)",
+   "missing": "teardown contract"
+  },
+  "RA-P19/P20": {
+   "pre": "grafProcs; windowPic",
+   "during": "which windows redrawn",
+   "undocumented": "txMeasProc in DrawString",
+   "missing": "text-measure caller list"
+  },
+  "RA-P21": {
+   "pre": "zone grow-zone pointers",
+   "during": "allocation failure",
+   "undocumented": "which routines allocate",
+   "missing": "per-routine allocation inventory"
+  },
+  "RA-P22": {
+   "pre": "ResumeProc",
+   "during": "system error",
+   "undocumented": "system-error triggers",
+   "missing": "ClasSICK fault-to-SysError mapping"
+  },
+  "RA-P23": {
+   "pre": "ResErrProc",
+   "during": null,
+   "undocumented": "internal ResError calls",
+   "missing": null
+  },
+  "RA-P24": {
+   "pre": "installed tasks",
+   "during": "asynchronous",
+   "undocumented": "interrupt points",
+   "missing": "interrupt contract (K-6)"
+  }
+ },
+ "open_questions": {
+  "RA-Q1": "FKEY, DeskHook, ResErrProc entry/preservation/return conventions; A5 at ordinary call sites (CQ-7)",
+  "RA-Q2": "Whether synchronous Desk Manager Control calls can end in JMP IODone",
+  "RA-Q3": "GetNextEvent internal order (dequeue, SystemEvent, FKEY, journaling); read-only peek equivalence",
+  "RA-Q4": "Whether CloseWindow resets thePort, CurActivate, CurDeactive",
+  "RA-Q5": "Whether DeskHook, DragHook, ResErrProc, JournalFlag are reset at application start",
+  "RA-Q6": "Whether Toolbox routines call ResError internally",
+  "RA-Q7": "Whether GetMenu/NewMenu call CalcMenuSize; other 1985 menu-changing callers",
+  "RA-Q8": "Whether DrawString uses txMeasProc",
+  "RA-Q9": "Which Appendix B routines here actually allocate",
+  "RA-Q10": "Resource search/override rules for application WDEF/MDEF/FKEY with standard IDs",
+  "RA-Q11": "Locking/purgeability of definition and FKEY handles during calls",
+  "RA-Q12": "MBarHook and DeskHook cleanup (CQ-3)",
+  "RA-Q13": "Whether internal Toolbox Button/GetMouse/TickCount calls are journaled",
+  "RA-Q14": "January 1984 applicability of every path"
+ },
+ "engineering_proposals": {
+  "RA-E1": "Every admitted routine record carries its RA-P set and per-path pre-effect predicates; unknown or incomplete sets refuse",
+  "RA-E2": "Closed-world initial profile: refuse before effects on any enabling state (hooks, guest grow-zone, grafProcs, non-owned definition handles, open guest drivers/accessories, MBarEnable, negative menu IDs, ScrDmpEnb with guest FKEY); ResumeProc stored but never invoked",
+  "RA-E3": "Refuse installation of interrupt-level guest code in that profile",
+  "RA-E4": "GetNextEvent: refuse while accessory/journal/FKEY paths possible, or define a read-only next-event evaluation; never claim pre-effect refusal after dequeue",
+  "RA-E5": "Launch-time scrub/validation of RA-L5 globals (engineering, not history); validate ports/windows/menus as live manager-owned records",
+  "RA-E6": "Later admission order: DragHook/MenuHook; grafProcs; WDEF/MDEF; Device Manager/accessories; journaling/FKEY; grow-zone; MBarHook/DeskHook; resume",
+  "RA-E7": "No-return requests inside returning callbacks remain refused (SPEC-0028/0029)"
+ },
+ "review_scenarios": {
+  "RA-S1": "DragHook non-zero at DragWindow entry",
+  "RA-S2": "Guest callback sets DeskHook during CloseWindow",
+  "RA-S3": "JournalFlag non-zero then GetNextEvent",
+  "RA-S4": "Next event Command-Shift-5 with guest FKEY 5",
+  "RA-S5": "Accessory menu chosen in MenuSelect",
+  "RA-S6": "AppendMenu on menu with guest menuProc",
+  "RA-S7": "NewWindow procID resolves to application WDEF (including ID 0)",
+  "RA-S8": "CloseWindow while thePort names that window",
+  "RA-S9": "Window closed while CurActivate names it",
+  "RA-S10": "EraseRect with faulting guest rectProc",
+  "RA-S11": "NewWindow allocation reaches guest grow-zone that calls EmptyHandle",
+  "RA-S12": "Returning callback requests ExitToShell",
+  "RA-S13": "Callback exhausts shared instruction budget",
+  "RA-S14": "SystemTask with guest dNeedTime driver",
+  "RA-S15": "ExitToShell with dNeedGoodBye driver",
+  "RA-S16": "ResumeProc set and ClasSICK fault occurs",
+  "RA-S17": "Hook globals left by previous application",
+  "RA-S18": "Stale hook into retired zone with reused address",
+  "RA-S19": "Guest VBL task installation",
+  "RA-S20": "Definition handle purged between calls",
+  "RA-S21": "MenuKey key equivalent owned by accessory menu",
+  "RA-S22": "SystemClick on desktop with DeskHook set"
+ },
+ "counts": {
+  "no_own_path": 9,
+  "grow_zone_only": 7,
+  "stores_resume_only": 1,
+  "with_guest_path": 24
+ }
+}

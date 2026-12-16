@@ -10,6 +10,9 @@
  *     { L"vbox", L"C:\\abs\\path\\vbox.exe", { 32 SHA-256 bytes }, PID_DWORD, CREATION_FILETIME_U64 }
  *   };
  * Index 0 is role snow, index 1 is role vbox. PID 0 means inactive (live refused).
+ * An admitted original SPEC-0098 viewer may additionally define WH_VIEWER_TARGET
+ * as a pointer to one const wih_target with role L"viewer" in this same header.
+ * It supports guarded input only; no placement or capture-inspection modes.
  * CREATION_FILETIME_U64 = (dwHighDateTime << 32) | dwLowDateTime. */
 #include <stdio.h>
 #include <string.h>
@@ -326,11 +329,21 @@ int main(int argc, char **argv) {
   }
   if (!tn || !pf) return refuse("missing flag");
   ti = !strcmp(tn, "snow") ? 0 : !strcmp(tn, "vbox") ? 1 : -1;
+#ifdef WH_VIEWER_TARGET
+  if (!strcmp(tn, "viewer")) ti = 2;
+#endif
   if (ti < 0) return refuse("unknown target");
   if (g_place == 2 && ti != 1) return refuse("origin placement requires vbox");
   if (wcscmp(wih_targets[0].role, L"snow") || wcscmp(wih_targets[1].role, L"vbox"))
     return refuse("target header roles");
-  g_t = &wih_targets[ti];
+#ifdef WH_VIEWER_TARGET
+  if (ti == 2) {
+    g_t = WH_VIEWER_TARGET;
+    if (!g_t || wcscmp(g_t->role, L"viewer")) return refuse("viewer header role");
+    if (g_place || g_capture_inspect) return refuse("viewer supports input only");
+  } else
+#endif
+    g_t = &wih_targets[ti];
   f = fopen(pf, "rb");
   if (!f) return refuse("plan unreadable");
   n = fread(buf, 1, sizeof buf, f);

@@ -46,6 +46,7 @@ static void compare(const cs_pointer_sample *raw,unsigned n,uint32_t held)
 int main(void)
 {
     cs_pointer_sample raw[15];uint32_t seed=0x97u;
+    static cs_pointer_sample long_drag[1027];
     const cs_pointer_sample edge[]={
         {-176,-92,0},{0,0,1},{-80,0,1},{-1,0,1},{1,0,1},{0,0,0},
         {120,0,0},{0,0,1},{600,0,1},{600,0,1},{0,500,1},{0,500,1},
@@ -61,6 +62,32 @@ int main(void)
     compare(edge,sizeof edge/sizeof edge[0],0);
     compare(hit,sizeof hit/sizeof hit[0],0);
     compare(extremes,sizeof extremes/sizeof extremes[0],0);
+    /* One held gesture with 1,024 actual one-pixel samples, four direction
+     * changes and deferred consumption. This exercises a backlog much longer
+     * than the queue without treating coalesced intermediate frames as equal. */
+    long_drag[0]=(cs_pointer_sample){-160,-90,0};
+    long_drag[1]=(cs_pointer_sample){0,0,1};
+    for(unsigned i=0;i<256;i++){
+        long_drag[2+i]=(cs_pointer_sample){1,0,1};
+        long_drag[258+i]=(cs_pointer_sample){0,1,1};
+        long_drag[514+i]=(cs_pointer_sample){-1,0,1};
+        long_drag[770+i]=(cs_pointer_sample){0,-1,1};
+    }
+    long_drag[1026]=(cs_pointer_sample){0,0,0};
+    compare(long_drag,1027,0);
+    CHECK(owner.pointer.x==96 && owner.pointer.y==81);
+    CHECK(owner.window.x==80 && owner.window.y==70);
+    CHECK(!owner.window.dragging && !owner.pointer.down);
+    event(5,0,0);
+    CHECK(owner.pointer.x==101 && owner.window.x==80);
+    event(0,0,1);
+    CHECK(owner.window.dragging);
+    event(12,0,1);
+    CHECK(owner.window.x==92);
+    event(0,0,0);
+    CHECK(!owner.window.dragging);
+    event(-4,0,0);
+    CHECK(owner.window.x==92);
     for(unsigned t=0;t<300;t++){
         raw[0]=(cs_pointer_sample){-176,-92,0};
         raw[1]=(cs_pointer_sample){0,0,1};
@@ -74,6 +101,6 @@ int main(void)
         compare(raw,15,t%2u);
     }
     CHECK(merges>0);
-    printf("monotone real graph:303 traces,%u merges,%u checks; full final frames equal\n",merges,checks);
+    printf("monotone real graph:304 traces,%u merges,%u checks; full final frames equal\n",merges,checks);
     return 0;
 }

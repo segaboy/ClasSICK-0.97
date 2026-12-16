@@ -1,5 +1,13 @@
 # TEST-0005 — SPEC-0002 Windows presentation
 
+2026-11-11: the presentation test compares the pointer-width `-1` sentinel to
+the Windows headers' `HGDI_ERROR` under the selected GCC and Clang profiles.
+The full 442-test hosted suite passed under each compiler after a GCC strict
+build initially failed on the original macro expansion. A separately compiled
+32-bit Windows Clang executable passed the conversion, bounds and GDI cases.
+The failure and checks
+are recorded in the [current hosted validation](../../docs/development/release-input-20261105.md#current-hosted-validation-2026-11-11).
+
 Date: 2026-10-07. Independent hosted adapter verification; Codex self-review,
 human review pending. [SPEC-0002](../../docs/specifications/SPEC-0002-windows-presentation.md)
 and [IMPL-0003](IMPL-0003-windows-presentation.md).
