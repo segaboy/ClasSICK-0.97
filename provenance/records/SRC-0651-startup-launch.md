@@ -17,10 +17,10 @@ Segment Manager wording that bears on decision L9: a routine's offset is "from t
 segment". This is ambiguous about the four-byte header, and no passage resolves it.
 
 **Disclosure.** While diagnosing the first launch failure on the selected disk under BootHush I read
-two words of the Finder's code in guest memory, at `$10180` and `$10182` (`$4CDF` and `$1FFF`), to
-see the instruction at the address where it stopped, and two trap words (`A032`, `A86E`). Reading
-trap words and documented argument fields is within the project's policy; reading instruction bytes
-is not, and I stopped after those four bytes. No implementation decision is based on them. Decision
+two instruction words (four bytes) of the Finder's code in guest memory, at the address where it
+stopped, and two trap words (`A032`, `A86E`). Reading trap words and documented argument fields is
+within the project's policy; reading instruction bytes is not, and I stopped after those four bytes.
+No implementation decision is based on them. Decision
 L9 rests on the black-box behavior (the application runs a normal startup sequence when routine
 offsets skip the header and executes an illegal instruction at its entry when they do not) and on the
 ambiguous published wording above. A human reviewer should judge whether that observation is an
@@ -37,3 +37,11 @@ provenance review.
 Claude (Sonnet 5.5) wrote and tested the change from original project code and authored byte
 fixtures, working in a Linux developer environment.
 [Canonical receipt](../../docs/development/system-disk-launch-20261213.md).
+
+**Correction, 2026-12-17.** The disclosure above first printed the two instruction words' values and
+their guest addresses. Under the contamination response in `docs/clean-room/POLICY.md` a record names
+the exposure without reproducing the material, so the values are withdrawn here. They remain in the
+public history of this record from `f9dd465` onward; whether to remove them from history is the owner's
+decision. Decision L9 is still open for the owner. Claude (Anthropic, in Claude Code) made this
+correction at the owner's request.
+[Correction receipt](../../docs/development/clean-room-corrections-20261217.md).
