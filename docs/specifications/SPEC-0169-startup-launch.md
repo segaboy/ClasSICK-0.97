@@ -32,7 +32,10 @@ Decisions encoded here and open for the owner, each flagged for human provenance
   the selected disk's Finder executes an illegal instruction at its first address, and with the header
   not counted it runs a normal startup sequence that begins with `_FlushEvents`. The disclosure for how
   that was diagnosed is in SRC-0651. The core, the hosted tests and the authored suite all follow L9.
-  The owner must confirm L9 or point to a published statement of the rule.
+  The owner must confirm L9 or point to a published statement of the rule. 2026-12-17: no eligible
+  published statement was found among the project's admitted sources. The 1985 book's page II-61,
+  reviewed under SRC-0130, led LK-3 to the literal reading that counts the header while leaving the
+  question open (AL-2, LQ-2), and later manuals cannot settle 1984 behavior. L9 stays open for the owner ([correction receipt](../development/clean-room-corrections-20261217.md)).
 * L10, resources with the preload attribute (`$04`) load when the file opens, in map order, into the
   zone their attributes name; CODE 0 is consumed directly and CODE 1 is loaded by the launch itself, so
   neither loads again. A `sysRef` resource (`$80`) is still refused. The selected disk's Finder has

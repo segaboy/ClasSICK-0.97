@@ -36,7 +36,8 @@ TEST-0263 / TEST-0264 / TEST-0265.
 Decisions L5 to L10 (SPEC-0169) and F6 (SPEC-0170) are open. Two need attention first. **L9 supersedes
 SPEC-0032 LK-3 and SPEC-0168 L3**: routine offsets count from after the four-byte segment header; the
 basis is a black-box observation plus ambiguous published wording, with the disclosure in SRC-0651 (four
-bytes of Finder code were read at `$10180` and `$10182` while diagnosing, and no decision depends on them).
+bytes of Finder code were read while diagnosing, and no decision depends on them; their addresses were
+withdrawn on 2026-12-17, see the [correction receipt](clean-room-corrections-20261217.md)).
 **L10 loads preload resources at launch**, which the System map still refuses.
 
 ## Verification (Linux developer build; not the pinned Windows qualification)
