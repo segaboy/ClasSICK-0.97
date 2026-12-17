@@ -54,3 +54,29 @@ secrets*
 *.log
 Thumbs.db
 .DS_Store
+# The 24 research originals stay untracked (AGENTS.md, Preservation). They were
+# committed in d4fc7b8 and untracked again on 2026-12-17; the files stay on disk.
+/docs/research/application-reentry-audit-draft.json
+/docs/research/application-reentry-audit-draft.md
+/docs/research/callback-catalog-draft.json
+/docs/research/callback-catalog-draft.md
+/docs/research/event-selection-draft.md
+/docs/research/first-application-dispatch-profiles.md
+/docs/research/heap-lifecycle-draft.md
+/docs/research/heap-lifecycle-pe-comparison.md
+/docs/research/heap-lifecycle-test-plan.md
+/docs/research/later-docs-gemini-audit-draft.md
+/docs/research/launch-segment-contract-draft.md
+/docs/research/launch-segment-test-plan.md
+/docs/research/mfs-format-draft.md
+/docs/research/mfs-format-test-plan.md
+/docs/research/package-and-glue-draft.md
+/docs/research/quickdraw-draft.md
+/docs/research/quickdraw-test-plan.md
+/docs/research/resourcefork-draft.md
+/docs/research/resourcefork-test-plan.md
+/docs/research/system-startup-obligations.md
+/docs/research/system1-forward-map.md
+/docs/research/trap-convention-exceptions-draft.md
+/docs/research/window-manager-draft.md
+/docs/research/window-manager-test-plan.md
